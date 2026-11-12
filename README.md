@@ -19,6 +19,7 @@ sim/skills.py         skill primitives: ShadowHand.hold_knife(), .chop(), .relea
 sim/g1_scene_builder.py  G1 + Shadow Hand chem-lab scene construction
 demo.py               runnable entry point (headless report or interactive viewer)
 g1_demo.py            G1 pipette-pickup entry point (headless report or interactive viewer)
+server/               frontend server: serves the scenes above as a live in-browser 3D viewer (see "Web viewer" below)
 ```
 
 New robots/objects/skills should follow this same `sim/` + `assets/<robot>/`
@@ -113,8 +114,38 @@ which have a documented few-cm residual, and why.
 `assets/unitree_g1` tree in this repo (MJCF + STL meshes, copied as-is from
 the upstream Unitree G1 MuJoCo model).
 
+## Web viewer (frontend server)
+
+`server/` serves this repo's scenes as a live, in-browser 3D viewer --
+pick a scene, hit Run, watch the scripted skill play back -- the same
+geoms/meshes/poses wire format the `motion` project's Dooms Inference
+viewer uses for its own in-browser MuJoCo scenes (see
+`server/scene_export.py`'s module docstring for exactly how it maps onto
+that project's code). The difference: Dooms Inference steps physics
+*client-side* via a WASM MuJoCo build, because its scenes are static MJCF
+robot assets it can compile directly in the browser. This repo's scenes
+are built by actual `MjSpec` surgery and numerical IK
+(`sim/scene_builder.py`, `sim/g1_scene_builder.py`) that only runs in
+Python, so physics is stepped *server-side* here, with the existing
+`sim/` code completely unmodified -- the browser only ever receives
+exported geometry and a pose trajectory to play back.
+
+```
+.venv\Scripts\python.exe -m server.app        # http://localhost:8000
+```
+
+- `GET /api/scenes` -- list of runnable scenes
+- `GET /api/scene/{id}` -- one-time geometry export (bodies/geoms/meshes) for the 3D viewer to build
+- `GET /api/run/{id}` -- runs that scene's scripted skill server-side and returns the resulting pose trajectory
+- `server/web/` -- the static frontend itself (plain three.js via CDN import map, no build step/Node toolchain needed): `index.html` + `js/sceneBuilder.js` (geometry decode, a near-verbatim port of the Dooms viewer's geometry code) + `js/main.js` (scene picker, Run button, playback loop)
+
+Adding a new scene to the viewer means adding one `Scene` entry to
+`server/scenes.py` (a `build()` that returns a fresh `(model, data)` and a
+`run(capture)` that steps the skill, calling `capture(model, data)` after
+each step/keyframe) -- no frontend changes needed.
+
 ## Scope
 
-Local prototyping only -- a standalone sandbox, not wired into any
+Local prototyping only -- a standalone sandbox, not wired into any other
 backend/frontend. Wire it into a larger system only when explicitly asked
 to.
