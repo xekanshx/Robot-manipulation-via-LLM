@@ -42,7 +42,7 @@ does that one step and hands back.
 ## Running Codex
 
 ```
-codex exec -C <repo> -c model_reasoning_effort="medium" --full-auto "<prompt pointing at the brief>" < /dev/null > .claude/plans/<name>_codex.log 2>&1
+codex exec -C <repo> -c model_reasoning_effort="medium" -s workspace-write "<prompt pointing at the brief>" < /dev/null > .claude/plans/<name>_codex.log 2>&1
 ```
 - Run it as the Bash tool's background command itself (`run_in_background: true`); never with a
   trailing `&`, which gets it killed.

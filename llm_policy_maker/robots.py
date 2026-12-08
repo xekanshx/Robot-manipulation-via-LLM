@@ -196,7 +196,8 @@ ROBOTS: dict[str, Robot] = {
 }
 
 
-def build(robot_id: str, scene_id: str, object_id: str | None = None) -> tuple[mujoco.MjModel, mujoco.MjData, mujoco.MjSpec]:
+def build(robot_id: str, scene_id: str, object_id: str | None = None,
+          spec_hook: Callable[[mujoco.MjSpec], None] | None = None) -> tuple[mujoco.MjModel, mujoco.MjData, mujoco.MjSpec]:
     robot, scene = ROBOTS[robot_id], SCENES[scene_id]
     mount = scene.mounts[robot_id]
     spec = base_spec()
@@ -209,6 +210,8 @@ def build(robot_id: str, scene_id: str, object_id: str | None = None) -> tuple[m
     if mount.pedestal_half_xy:
         add_pedestal(spec, mount)
     robot.attach(spec, mount)
+    if spec_hook is not None:
+        spec_hook(spec)
     model = spec.compile()
     data = mujoco.MjData(model)
     _apply_home_key(model, data)

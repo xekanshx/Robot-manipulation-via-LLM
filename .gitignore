@@ -14,6 +14,8 @@ MUJOCO_LOG.TXT
 # skill verification renders (llm_policy_maker.skills.verify)
 verify_out/
 uploads/
+datasets/
+agent_memory/
 
 # generated outputs and local settings
 collision_proxy_out/

@@ -432,6 +432,31 @@ schema/validator, executor, sessions) and a useful reference for patterns.
 - **Hull count:** all three test objects decomposed to 1 hull; the cap question stays open until a
   concave upload is measured.
 
+## Phase 3b: AMP-style in-loop agent on the Panda (2026-12-08)
+
+- **Module:** `llm_policy_maker/agent/` (brief `.claude/plans/phase3b_amp_agent.md`, Codex report next to it).
+  The LLM writes Python in a persistent interpreter (`interpreter.py`) against `sdk.py`:
+  `observe rgb depth cloud calibration objects segment show preview check_collision move_to execute
+  gripper home hold done remember save_skill`. Manual Messages-API loop (`llm_loop.py`): one strict
+  `run_python` tool, `claude-opus-5-5`, effort `high`, streaming, append-only history, server-side refusal
+  fallback (`fallbacks="default"`), cost logged per turn. `FakeClient` replays scripted code offline.
+- **Cameras** (`sim_env.py`): `cam_left`/`cam_right` over-the-shoulder at (-0.68, ±0.48, 1.48), `cam_wrist`
+  on `panda_hand`; 55° FOV; 640x480 to the LLM, 256x256 to the dataset. Control 20 Hz via `mj_step`.
+  `build()` gained an optional `spec_hook` (pre-compile) for the cameras and target marker.
+- **Tasks** (`tasks.py`): `lift` (>= 80 mm for >= 1 s in contact) and `place_at` (<= 20 mm xy, <= 10° tilt,
+  released, 0.5 s settle), with default/vague/specific instructions; checker uses true state.
+- **Recorder** (`recorder.py`): LeRobot v2.1-style layout under `datasets/` (git-ignored), parquet + 3 mp4s
+  per episode, `meta/agent/` transcripts, `filter_successful()`. Not validated against the `lerobot` loader.
+- **CLI:** `.venv\Scripts\python.exe -m llm_policy_maker.agent.run <object_id> --task lift|place_at [--fake-script f.py]`.
+- **Verified (re-run by Claude):** `tests/test_agent.py` 6 passed; upload 5 + pick_place 7 passed; tube verifier PASS.
+  A scripted policy using only the SDK lifts the 40x40x60 box 147 mm and places it 4.7 mm from target.
+  Episode sim runs ~7x real time including 3-camera video; `observe()` ~0.14 s, ~1.2k image tokens/camera (estimate).
+- **Not yet done:** no real Opus episode has run (needs credentials + the user's OK on spend).
+- **Known gaps:** (1) the interpreter is in-process, so model code *could* introspect MuJoCo state; strict
+  isolation needs a subprocess + RPC SDK. (2) `check_collision` reads the true object pose internally
+  (returns only a verdict) -- a deliberate exception to "true state only for the checker". (3) segmentation
+  labels act as a perfect segmenter. (4) LeRobot `episodes_stats.jsonl`/`video_info` schema unverified.
+
 ## Generalized object grasp learning roadmap (2026-11-21; phases 1-2 and 3a implemented)
 
 Target: a robotics lab uploads a GLB, picks a robot, and gets back a dataset of successful
