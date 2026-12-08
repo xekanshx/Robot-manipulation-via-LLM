@@ -4,8 +4,17 @@ __pycache__/
 .env
 *.egg-info/
 .pytest_cache/
+.pytest_*/
 .mypy_cache/
 *.log
 *.mp4
 *.png
 MUJOCO_LOG.TXT
+
+# skill verification renders (llm_policy_maker.skills.verify)
+verify_out/
+uploads/
+
+# generated outputs and local settings
+collision_proxy_out/
+.claude/settings.local.json

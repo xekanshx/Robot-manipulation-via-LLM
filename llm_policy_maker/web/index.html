@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LLM as Policy Maker</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <aside id="panel">
+    <header>
+      <h1>LLM as Policy Maker</h1>
+      <p class="sub">Choose a scene and a robot to load into MuJoCo.</p>
+    </header>
+
+    <section>
+      <h2>Scene</h2>
+      <div id="scene-list" role="radiogroup" aria-label="Scene"></div>
+    </section>
+
+    <section>
+      <h2>Robot</h2>
+      <div id="robot-list" role="radiogroup" aria-label="Robot"></div>
+    </section>
+
+    <section id="upload-section" hidden>
+      <h2>Uploaded object</h2>
+      <form id="upload-form">
+        <label>GLB file <input id="upload-file" type="file" accept=".glb,model/gltf-binary" required /></label>
+        <label>Name <input id="upload-name" type="text" required /></label>
+        <label>Longest dimension (mm) <input id="upload-size" type="number" min="0.001" step="any" required /></label>
+        <label>Mass (g) <input id="upload-mass" type="number" min="0.001" step="any" required /></label>
+        <button id="upload-submit" type="submit">Upload and view</button>
+      </form>
+      <label>Saved objects <select id="saved-objects"><option value="">Clean table</option></select></label>
+      <div id="upload-status" role="status"></div>
+    </section>
+
+    <section id="qa-section" hidden>
+      <h2>Object QA</h2>
+      <div id="qa-overall"></div>
+      <ul id="qa-list"></ul>
+      <p id="qa-note"></p>
+    </section>
+
+    <section id="info-section" hidden>
+      <h2>Loaded model</h2>
+      <dl id="stats"></dl>
+      <details>
+        <summary>Joints (<span id="joint-count">0</span>)</summary>
+        <ul id="joint-list"></ul>
+      </details>
+      <details>
+        <summary>Actuators (<span id="act-count">0</span>)</summary>
+        <ul id="act-list"></ul>
+      </details>
+    </section>
+
+    <section id="chat-section">
+      <h2>Task</h2>
+      <div id="chat-log" aria-live="polite"></div>
+      <form id="chat-form">
+        <input id="chat-input" type="text" placeholder="e.g. pick up the test tube from the rack" autocomplete="off" />
+        <button id="chat-send" type="submit">Send</button>
+      </form>
+    </section>
+
+    <footer>
+      <button id="reset-scene" type="button" disabled>Reset scene</button>
+      <button id="reset-view" type="button" disabled>Reset camera</button>
+      <span id="status" aria-live="polite"></span>
+    </footer>
+  </aside>
+
+  <main id="viewport">
+    <div id="overlay">Choose a robot to load it.</div>
+    <div id="scene-label" hidden></div>
+  </main>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
