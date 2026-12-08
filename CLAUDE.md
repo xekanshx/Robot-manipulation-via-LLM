@@ -459,7 +459,7 @@ schema/validator, executor, sessions) and a useful reference for patterns.
   Codex plays the policy; each step rebuilds and deterministically replays prior steps, hash-checked).
 - **First live episode (2026-12-08):** `lift` on a 40x40x60 mm 100 g box (upload `3c452e5b...`): **PASS**,
   rise 136 mm, held 2.1 s, 23 turns, 1 MotionRefused recovered, est. $0.40 at first-party prices (Bedrock
-  billing may differ), cache reads working. Episodes 2-3 not yet run.
+  billing may differ), cache reads working. Episodes 2-3 not yet run. **Done (2026-12-09): the user confirmed the lift visually** (`verify_out/bedrock_ep0_review.mp4`, left | right | wrist). 
 - **Known gaps:** (1) the interpreter is in-process, so model code *could* introspect MuJoCo state; strict
   isolation needs a subprocess + RPC SDK. (2) `check_collision` reads the true object pose internally
   (returns only a verdict) -- a deliberate exception to "true state only for the checker". (3) segmentation
