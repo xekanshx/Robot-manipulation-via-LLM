@@ -451,7 +451,15 @@ schema/validator, executor, sessions) and a useful reference for patterns.
 - **Verified (re-run by Claude):** `tests/test_agent.py` 6 passed; upload 5 + pick_place 7 passed; tube verifier PASS.
   A scripted policy using only the SDK lifts the 40x40x60 box 147 mm and places it 4.7 mm from target.
   Episode sim runs ~7x real time including 3-camera video; `observe()` ~0.14 s, ~1.2k image tokens/camera (estimate).
-- **Not yet done:** no real Opus episode has run (needs credentials + the user's OK on spend).
+- **LLM access is Amazon Bedrock** (2026-12-08, user): `AnthropicBedrockMantle`, AWS profile `mujoco-sim`
+  (keys live only in `~/.aws/credentials`; a local pre-commit hook blocks key patterns), us-east-1,
+  `anthropic.claude-opus-5-5`, client-side refusal fallback to `anthropic.claude-opus-4-8`. Needs `boto3`/`botocore`.
+  **Paid calls only when the user asks.** Routine tests use driver mode:
+  `python -m llm_policy_maker.agent.drive start|step|status|finish --session sessions/<name>` (Claude Code or
+  Codex plays the policy; each step rebuilds and deterministically replays prior steps, hash-checked).
+- **First live episode (2026-12-08):** `lift` on a 40x40x60 mm 100 g box (upload `3c452e5b...`): **PASS**,
+  rise 136 mm, held 2.1 s, 23 turns, 1 MotionRefused recovered, est. $0.40 at first-party prices (Bedrock
+  billing may differ), cache reads working. Episodes 2-3 not yet run.
 - **Known gaps:** (1) the interpreter is in-process, so model code *could* introspect MuJoCo state; strict
   isolation needs a subprocess + RPC SDK. (2) `check_collision` reads the true object pose internally
   (returns only a verdict) -- a deliberate exception to "true state only for the checker". (3) segmentation

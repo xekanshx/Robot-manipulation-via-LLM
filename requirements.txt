@@ -20,3 +20,5 @@ anthropic==2.18.0
 pyarrow==26.0.1
 imageio==2.38.2
 imageio-ffmpeg==0.8.2
+boto3==1.44.20
+botocore==1.44.20
