@@ -18,10 +18,12 @@ class MotionRefused(RuntimeError):
 
 
 class AgentSDK:
-    def __init__(self, env, memory_dir="agent_memory"):
+    def __init__(self, env, memory_dir="agent_memory", *, memory_writes=True, capture_images=True):
         self.env = env
         self.memory_dir = Path(memory_dir)
         self.images = []
+        self.memory_writes = memory_writes
+        self.capture_images = capture_images
         self.done_decision = None
         self.ik = ArmIK(env.model, [f"panda_joint{i}" for i in range(1, 8)],
                         "panda_hand", TCP_LOCAL, env.data.qpos[env.joints].copy())
@@ -36,7 +38,8 @@ class AgentSDK:
         if array.ndim == 2:
             array = np.repeat(array[:, :, None], 3, axis=2)
         encoded = base64.b64encode(iio.imwrite("<bytes>", array, extension=".png")).decode("ascii")
-        self.images.append({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": encoded}})
+        if self.capture_images:
+            self.images.append({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": encoded}})
         return {"caption": caption, "shape": list(array.shape)}
 
     def observe(self):
@@ -306,6 +309,8 @@ class AgentSDK:
 
     def remember(self, note: str):
         """Append an episode-independent note to agent_memory/notes.md."""
+        if not self.memory_writes:
+            return
         self.memory_dir.mkdir(parents=True, exist_ok=True)
         with (self.memory_dir/"notes.md").open("a", encoding="utf-8") as file:
             file.write(str(note).rstrip()+"\n")
@@ -316,6 +321,8 @@ class AgentSDK:
         tree = ast.parse(source)
         if len(tree.body) != 1 or not isinstance(tree.body[0], (ast.FunctionDef, ast.AsyncFunctionDef)) or tree.body[0].name != name:
             raise ValueError("source must contain exactly the named function")
+        if not self.memory_writes:
+            return
         self.memory_dir.mkdir(parents=True, exist_ok=True)
         with (self.memory_dir/"library.py").open("a", encoding="utf-8") as file:
             file.write(f"\n# {doc}\n{source.rstrip()}\n")

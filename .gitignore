@@ -16,7 +16,13 @@ verify_out/
 uploads/
 datasets/
 agent_memory/
+sessions/
 
 # generated outputs and local settings
 collision_proxy_out/
 .claude/settings.local.json
+
+# credentials (never commit)
+.aws/
+*.pem
+*credentials*.json

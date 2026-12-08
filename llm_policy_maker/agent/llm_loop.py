@@ -6,6 +6,9 @@ import time
 from types import SimpleNamespace
 
 import anthropic
+from anthropic import AnthropicBedrockMantle
+from anthropic.lib.middleware import BetaFallbackState, BetaRefusalFallbackMiddleware
+from contextlib import nullcontext
 
 from .prompts import system_prompt
 
@@ -14,6 +17,22 @@ TOOL = {"name": "run_python", "description": "Execute Python against the live lo
         "strict": True, "eager_input_streaming": True,
         "input_schema": {"type": "object", "properties": {"code": {"type": "string"}},
                          "required": ["code"], "additionalProperties": False}}
+
+
+def bedrock_client(aws_profile="mujoco-sim", aws_region="us-east-1",
+                   fallback_model="anthropic.claude-opus-4-8", **kwargs):
+    """Construct a Mantle client; credentials are resolved by the named AWS profile."""
+    middleware = ([BetaRefusalFallbackMiddleware([{"model": fallback_model}], betas=())]
+                  if fallback_model else [])
+    return AnthropicBedrockMantle(aws_profile=aws_profile, aws_region=aws_region,
+                                 middleware=middleware, **kwargs)
+
+
+def request_kwargs(model, prompt, history, effort):
+    return dict(model=model, system=prompt, messages=history, tools=[TOOL],
+                tool_choice={"type": "auto"}, max_tokens=64000,
+                thinking={"type": "adaptive"}, output_config={"effort": effort},
+                cache_control={"type": "ephemeral"})
 
 
 @dataclass
@@ -55,7 +74,7 @@ class FakeClient:
                          usage=SimpleNamespace(input_tokens=100, output_tokens=50, cache_read_input_tokens=0)))
 
 
-def run_loop(client, interpreter, task, *, model="claude-opus-5-5", effort="high",
+def run_loop(client, interpreter, task, *, model="anthropic.claude-opus-5-5", effort="high",
              max_turns=30, max_wall_seconds=900, prices=None, fallback=True):
     """Run streamed tool turns; never alter historical assistant content."""
     prices = prices or PRICES
@@ -68,19 +87,17 @@ def run_loop(client, interpreter, task, *, model="claude-opus-5-5", effort="high
     cost = 0.0
     started = time.monotonic()
     reason = "max turns"
-    for turn in range(max_turns):
+    fallback_state = BetaFallbackState() if fallback else nullcontext()
+    with fallback_state:
+      for turn in range(max_turns):
         if time.monotonic()-started > max_wall_seconds:
             reason = "wall time exhausted"
             break
         if sdk.env.remaining <= 0:
             reason = "simulation budget exhausted"
             break
-        kwargs = dict(model=model, system=prompt, messages=history, tools=[TOOL],
-                      tool_choice={"type": "auto"}, max_tokens=64000,
-                      output_config={"effort": effort}, cache_control={"type": "ephemeral"})
+        kwargs = request_kwargs(model, prompt, history, effort)
         endpoint = client.beta.messages if fallback else client.messages
-        if fallback:
-            kwargs.update(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
         try:
             with endpoint.stream(**kwargs) as stream:
                 response = stream.get_final_message()

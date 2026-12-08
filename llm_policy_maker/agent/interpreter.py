@@ -13,14 +13,16 @@ from .sdk import MotionRefused
 
 
 class Interpreter:
-    def __init__(self, sdk, *, stdout_limit=10000, wall_limit=120.0):
+    def __init__(self, sdk, *, stdout_limit=10000, wall_limit=120.0, library_source=None):
         self.sdk = sdk
         self.stdout_limit = stdout_limit
         self.wall_limit = wall_limit
         self.namespace = {"np": np, "MotionRefused": MotionRefused, **sdk.namespace()}
         library = sdk.memory_dir / "library.py"
-        if library.exists():
-            exec(compile(library.read_text(encoding="utf-8"), str(library), "exec"), self.namespace)
+        if library_source is None and library.exists():
+            library_source = library.read_text(encoding="utf-8")
+        if library_source:
+            exec(compile(library_source, str(library), "exec"), self.namespace)
 
     def run(self, code: str):
         output = io.StringIO()

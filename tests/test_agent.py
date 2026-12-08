@@ -13,7 +13,8 @@ import trimesh
 
 from llm_policy_maker import uploads
 from llm_policy_maker.agent.interpreter import Interpreter
-from llm_policy_maker.agent.llm_loop import FakeClient
+from llm_policy_maker.agent.llm_loop import FakeClient, bedrock_client, request_kwargs
+from llm_policy_maker.agent.drive import start_session, step_session, status_session, finish_session
 from llm_policy_maker.agent.recorder import filter_successful
 from llm_policy_maker.agent.run import run_episode
 from llm_policy_maker.agent.sdk import AgentSDK, MotionRefused
@@ -149,3 +150,60 @@ done(True,"object placed")
                          resolution=(160, 120), video_resolution=(64, 64), memory_dir=tmp_path/"memory")
     print("FAKE PLACE", result["check"], result["loop"].transcript[0]["results"], result["sim_seconds"],result["wall_seconds"])
     assert result["check"].success
+
+
+def test_bedrock_request_is_offline_and_has_no_server_fallback():
+    client = bedrock_client("offline-fake", "eu-west-1", skip_auth=True)
+    try:
+        assert client.aws_profile == "offline-fake"
+        assert client.aws_region == "eu-west-1"
+        kwargs = request_kwargs("anthropic.claude-opus-5-5", "prompt", [], "high")
+        assert "fallbacks" not in kwargs and "betas" not in kwargs
+        assert kwargs["thinking"] == {"type": "adaptive"}
+        assert kwargs["tools"][0]["strict"] and kwargs["tools"][0]["eager_input_streaming"]
+    finally:
+        client.close()
+
+
+def test_driver_replay_error_memory_and_lift(box_id, tmp_path):
+    session, dataset, memory = tmp_path/"session", tmp_path/"dataset", tmp_path/"memory"
+    start = start_session(box_id, session, memory_dir=memory)
+    assert len(start["images"]) == 3
+    assert all(__import__("pathlib").Path(p).exists() for p in start["images"])
+    first = step_session(session, '''
+box = next(o for o in objects() if o["label"].startswith("uploaded_"))
+points, colors = cloud(["cam_left", "cam_right"])
+assert len(points) > 0
+x, y, z = box["centroid"]
+q = observe()["tcp"]["quat"]
+''')
+    assert len(first["images"]) == 3
+    failed = step_session(session, "remember('once only'); save_skill('identity', 'def identity(x):\\n    return x', 'saved once'); raise ValueError('intentional step error')")
+    assert "intentional step error" in failed["error"]
+    third = step_session(session, '''
+execute([{"t":5.0,"pos":[x,y,z+.067],"quat":q,"allow_object_contact":True}])
+gripper("close")
+''')
+    assert third["error"] is None
+    fourth = step_session(session, '''
+execute([{"t":3.0,"pos":[x,y,z+.217],"quat":q,"allow_object_contact":True}])
+hold(1.2)
+done(True,"object lifted")
+''')
+    assert fourth["error"] is None
+    print("DRIVER STEP WALL_S", [round(item["wall_seconds"], 3) for item in (first, failed, third, fourth)])
+    status = status_session(session)
+    assert status["step_count"] == 4 and status["done"]["success"]
+    assert "metrics" not in status and "object_pos" not in status
+    result = finish_session(session, dataset=dataset, policy_label="offline-test")
+    assert result["success"]
+    assert (memory/"notes.md").read_text().splitlines() == ["once only"]
+    assert (memory/"library.py").read_text().count("def identity") == 1
+    assert (dataset/"meta/info.json").exists()
+    episode = json.loads((dataset/"meta/episodes.jsonl").read_text().splitlines()[0])
+    assert episode["policy"] == "driver" and episode["model"] is None and episode["cost"] == 0
+    tampered = json.loads((session/"session.json").read_text())
+    tampered["steps"][1]["state_hash"] = "0" * 64
+    (session/"session.json").write_text(json.dumps(tampered))
+    with pytest.raises(RuntimeError, match="step 2"):
+        status_session(session)

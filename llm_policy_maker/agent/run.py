@@ -5,20 +5,20 @@ import argparse
 from pathlib import Path
 import time
 
-import anthropic
-
 from .interpreter import Interpreter
-from .llm_loop import FakeClient, run_loop
+from .llm_loop import FakeClient, bedrock_client, run_loop
 from .recorder import EpisodeRecorder
 from .sdk import AgentSDK
 from .sim_env import AgentEnv
 from .tasks import make_task, record_task_state
 
 
-def run_episode(object_id, *, task_id="lift", variant="default", model="claude-opus-5-5",
+def run_episode(object_id, *, task_id="lift", variant="default", model="anthropic.claude-opus-5-5",
                 effort="high", max_turns=30, dataset="datasets/amp", fake_script=None,
                 client=None, max_sim_seconds=30, resolution=(640, 480),
-                video_resolution=(256, 256), memory_dir="agent_memory", viewer=False):
+                video_resolution=(256, 256), memory_dir="agent_memory", viewer=False,
+                aws_profile="mujoco-sim", aws_region="us-east-1",
+                fallback_model="anthropic.claude-opus-4-8"):
     task = make_task(task_id, variant)
     recorder = EpisodeRecorder(dataset, video_resolution)
     viewer_handle = None
@@ -44,7 +44,7 @@ def run_episode(object_id, *, task_id="lift", variant="default", model="claude-o
             source = Path(fake_script).read_text(encoding="utf-8")
             client = FakeClient([block for block in source.split("# %%") if block.strip()])
         else:
-            client = anthropic.Anthropic()
+            client = bedrock_client(aws_profile, aws_region, fallback_model)
     started = time.perf_counter()
     try:
         outcome = run_loop(client, interpreter, task, model=model, effort=effort, max_turns=max_turns)
@@ -73,7 +73,10 @@ def main():
     parser.add_argument("object_id")
     parser.add_argument("--task", choices=("lift", "place_at"), default="lift")
     parser.add_argument("--variant", choices=("default", "vague", "specific"), default="default")
-    parser.add_argument("--model", default="claude-opus-5-5")
+    parser.add_argument("--model", default="anthropic.claude-opus-5-5")
+    parser.add_argument("--aws-profile", default="mujoco-sim")
+    parser.add_argument("--aws-region", default="us-east-1")
+    parser.add_argument("--fallback-model", default="anthropic.claude-opus-4-8")
     parser.add_argument("--effort", default="high")
     parser.add_argument("--max-turns", type=int, default=30)
     parser.add_argument("--dataset", default="datasets/amp")
@@ -82,7 +85,9 @@ def main():
     args = parser.parse_args()
     result = run_episode(args.object_id, task_id=args.task, variant=args.variant,
                          model=args.model, effort=args.effort, max_turns=args.max_turns,
-                         dataset=args.dataset, fake_script=args.fake_script, viewer=args.viewer)
+                         dataset=args.dataset, fake_script=args.fake_script, viewer=args.viewer,
+                         aws_profile=args.aws_profile, aws_region=args.aws_region,
+                         fallback_model=args.fallback_model)
     for turn in result["loop"].transcript:
         print(f"turn {turn['turn']}: {turn['stop_reason']}, usage={turn['usage']}, errors="
               f"{[r['error'] for r in turn['results'] if r['error']]}")
