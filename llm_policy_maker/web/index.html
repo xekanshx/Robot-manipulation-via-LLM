@@ -34,6 +34,24 @@
       </form>
       <label>Saved objects <select id="saved-objects"><option value="">Clean table</option></select></label>
       <div id="upload-status" role="status"></div>
+      <div id="placement-editor" hidden>
+        <h3>Placement</h3>
+        <p>Click the object to select it. Rotate or move it with the handle, or enter exact values.</p>
+        <div class="placement-modes"><button id="mode-rotate" type="button">Rotate</button><button id="mode-move" type="button">Move XY</button></div>
+        <div class="placement-grid">
+          <label>Roll (°)<input id="place-roll" type="number" min="-180" max="180" step="any"></label>
+          <label>Pitch (°)<input id="place-pitch" type="number" min="-180" max="180" step="any"></label>
+          <label>Yaw (°)<input id="place-yaw" type="number" min="-180" max="180" step="any"></label>
+          <label>X (mm)<input id="place-x" type="number" min="-550" max="550" step="any"></label>
+          <label>Y (mm)<input id="place-y" type="number" min="-400" max="400" step="any"></label>
+          <label>Size (mm)<input id="place-size" type="number" min="5" max="400" step="any"></label>
+        </div>
+        <label>Auto mass (g)<output id="place-auto-mass"></output></label>
+        <label class="mass-override"><input id="place-mass-override" type="checkbox"> Override mass</label>
+        <label>Mass (g)<input id="place-mass" type="number" min="0.001" step="any" disabled></label>
+        <div class="placement-actions"><button id="place-drop" type="button">Drop</button><button id="place-reset" type="button">Reset to upright</button></div>
+        <div id="place-status" role="status"></div>
+      </div>
     </section>
 
     <section id="qa-section" hidden>

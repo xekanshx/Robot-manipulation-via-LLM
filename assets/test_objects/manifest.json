@@ -1,0 +1,38 @@
+[
+  {
+    "name": "cylinder",
+    "longest_mm": 90.0,
+    "mass_g": 80,
+    "challenge": "90 mm tall side grasp"
+  },
+  {
+    "name": "sphere",
+    "longest_mm": 50.0,
+    "mass_g": 60,
+    "challenge": "rolls before and during grasp"
+  },
+  {
+    "name": "mug",
+    "longest_mm": 110.0,
+    "mass_g": 150,
+    "challenge": "concave cup and ring handle; hull count"
+  },
+  {
+    "name": "wine_glass",
+    "longest_mm": 150.0,
+    "mass_g": 120,
+    "challenge": "tippy bowl with a 5 mm stem"
+  },
+  {
+    "name": "thin_tube",
+    "longest_mm": 75.0,
+    "mass_g": 6,
+    "challenge": "topples when touched"
+  },
+  {
+    "name": "disc",
+    "longest_mm": 70.0,
+    "mass_g": 50,
+    "challenge": "flat, low grasp target"
+  }
+]

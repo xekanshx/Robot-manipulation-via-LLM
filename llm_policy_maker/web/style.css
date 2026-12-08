@@ -57,6 +57,16 @@ h2 {
 #upload-submit { background: var(--accent); color: #0b0f17; font-weight: 600; cursor: pointer; }
 #upload-submit:disabled { opacity: 0.5; cursor: progress; }
 #upload-status, #qa-note { color: var(--muted); font-size: 12px; margin: 0; }
+#placement-editor { border-top: 1px solid var(--border); padding-top: 10px; display: flex; flex-direction: column; gap: 7px; }
+#placement-editor[hidden] { display: none; }
+#placement-editor h3 { margin: 0; font-size: 14px; }
+#placement-editor p, #place-status { margin: 0; color: var(--muted); font-size: 12px; }
+.placement-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.placement-modes, .placement-actions { display: flex; gap: 6px; }
+.placement-modes button, .placement-actions button { flex: 1; padding: 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); cursor: pointer; }
+.placement-modes button[aria-pressed="true"], #place-drop { background: var(--accent); color: #0b0f17; }
+#placement-editor .mass-override { flex-direction: row; align-items: center; }
+#placement-editor .mass-override input { width: auto; }
 #qa-list { padding: 0; margin: 8px 0; list-style: none; font-size: 12px; }
 #qa-list li { padding: 3px 0; }
 .qa-pass { color: #66d6a2; } .qa-fail { color: #ff8080; } .qa-unknown { color: #e5c576; }

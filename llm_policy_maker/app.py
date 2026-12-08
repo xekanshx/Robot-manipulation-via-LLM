@@ -9,6 +9,7 @@ poses (llm_policy_maker/web/, export format: llm_policy_maker/export.py).
 from __future__ import annotations
 
 from functools import lru_cache
+import hashlib
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
@@ -21,7 +22,9 @@ from llm_policy_maker.export import export, texture_files
 from llm_policy_maker.robots import ROBOTS, build, robot_info
 from llm_policy_maker.scenes import SCENES
 from llm_policy_maker.skills import SKILLS, match_skill, skills_for, wants_followup_not_in_skill
-from llm_policy_maker.uploads import read_object, list_objects, save_upload, MAX_UPLOAD_BYTES
+from llm_policy_maker.uploads import (read_object, list_objects, save_upload, MAX_UPLOAD_BYTES,
+                                      Placement, object_dir, read_placement, save_placement)
+from llm_policy_maker.placement import settle
 from server.scene_export import export_poses
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -45,11 +48,13 @@ async def _no_cache_static(request, call_next):
 
 
 @lru_cache(maxsize=None)
-def _load(scene_id: str, robot_id: str, object_id: str | None = None) -> dict:
+def _load(scene_id: str, robot_id: str, object_id: str | None = None,
+          placement_revision: str | None = None) -> dict:
     model, data, spec = build(robot_id, scene_id, object_id)
     _TEXTURE_FILES.update(texture_files(spec))
     return {
         "scene_id": scene_id, "robot_id": robot_id, "object_id": object_id,
+        "object_body": (model.body(f"uploaded_{object_id[:12]}").id if object_id else None),
         "label": f"{ROBOTS[robot_id].label} in {SCENES[scene_id].label}",
         "info": robot_info(model),
         "scene": export(model, data),
@@ -82,7 +87,12 @@ def load(scene: str, robot: str, object: str | None = None) -> dict:
         if not meta["placeable"]:
             raise HTTPException(422, "object load or decomposition failed; it cannot be placed")
     try:
-        return _load(scene, robot, object)
+        revision = None
+        if object is not None:
+            path = object_dir(object) / "placement.json"
+            if path.is_file():
+                revision = hashlib.sha256(path.read_bytes()).hexdigest()
+        return _load(scene, robot, object, revision)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -113,6 +123,48 @@ def upload(file: UploadFile = File(...), name: str = Form(...),
 @app.get("/api/objects")
 def objects() -> list[dict]:
     return list_objects()
+
+
+@app.get("/api/objects/{object_id}/placement")
+def get_placement(object_id: str) -> dict:
+    try:
+        return read_placement(object_id)
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.delete("/api/objects/{object_id}/placement")
+def delete_placement(object_id: str) -> dict:
+    try:
+        read_object(object_id)
+        (object_dir(object_id) / "placement.json").unlink(missing_ok=True)
+        return read_placement(object_id)
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+class DropRequest(BaseModel):
+    scene: str
+    robot: str
+    placement: Placement
+
+
+@app.post("/api/objects/{object_id}/drop")
+def drop_object(object_id: str, req: DropRequest) -> dict:
+    if req.scene != "upload_bench":
+        raise HTTPException(422, "uploaded objects can only be dropped on upload_bench")
+    if req.robot not in ROBOTS:
+        raise HTTPException(404, f"unknown robot '{req.robot}'")
+    try:
+        meta = read_object(object_id)
+        if not meta["placeable"]:
+            raise HTTPException(422, "object load or decomposition failed; it cannot be placed")
+        result = settle(object_id, req.robot, req.placement)
+        if result["status"] == "settled":
+            save_placement(object_id, req.placement, result["settled"], result["settle_report"])
+        return result
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(404, str(exc)) from exc
 
 
 class TaskRequest(BaseModel):

@@ -10,6 +10,8 @@ from pathlib import Path
 import re
 
 import mujoco
+import numpy as np
+from pydantic import BaseModel, Field
 
 from llm_policy_maker.collision_proxy import (
     _safe_name, add_generated_body, load_and_validate,
@@ -23,6 +25,71 @@ TABLE_CLEARANCE_M = 0.0005
 PLACEMENT_XY = (-0.17, 0.12)
 _ID = re.compile(r"[0-9a-f]{64}\Z")
 CATEGORIES = ("load", "decomposition", "geometry", "cavity", "physics", "interaction")
+
+
+class Placement(BaseModel):
+    roll_deg: float = Field(0, ge=-180, le=180)
+    pitch_deg: float = Field(0, ge=-180, le=180)
+    yaw_deg: float = Field(0, ge=-180, le=180)
+    x_mm: float = Field(PLACEMENT_XY[0] * 1000, ge=-550, le=550)
+    y_mm: float = Field(PLACEMENT_XY[1] * 1000, ge=-400, le=400)
+    size_mm: float = Field(..., ge=5, le=400)
+    mass_g: float | None = Field(None, gt=0, le=100000)
+
+
+def default_placement(meta: dict) -> dict:
+    # Legacy uploads may be outside the editing bounds; reading or loading
+    # one must still preserve its original size and pose.
+    return {"roll_deg": 0.0, "pitch_deg": 0.0, "yaw_deg": 0.0,
+            "x_mm": PLACEMENT_XY[0] * 1000, "y_mm": PLACEMENT_XY[1] * 1000,
+            "size_mm": meta["longest_mm"], "mass_g": None}
+
+
+def read_placement(object_id: str) -> dict:
+    meta = read_object(object_id)
+    path = object_dir(object_id) / "placement.json"
+    if path.is_file():
+        return json.loads(path.read_text(encoding="utf-8"))
+    return {"placement": default_placement(meta), "settled": None,
+            "status": "default", "settle_report": None}
+
+
+def save_placement(object_id: str, placement: Placement, settled: dict, report: dict) -> None:
+    path = object_dir(object_id) / "placement.json"
+    payload = {"placement": placement.model_dump(), "settled": settled,
+               "status": "settled", "settle_report": report}
+    temporary = path.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    temporary.replace(path)
+
+
+def placement_quat(placement: Placement) -> np.ndarray:
+    """Intrinsic XYZ (roll, pitch, yaw) as a MuJoCo wxyz quaternion."""
+    r, p, y = np.radians([placement.roll_deg, placement.pitch_deg, placement.yaw_deg]) / 2
+    cr, sr, cp, sp, cy, sy = np.cos(r), np.sin(r), np.cos(p), np.sin(p), np.cos(y), np.sin(y)
+    return np.array([cr * cp * cy + sr * sp * sy,
+                     sr * cp * cy - cr * sp * sy,
+                     cr * sp * cy + sr * cp * sy,
+                     cr * cp * sy - sr * sp * cy])
+
+
+def placement_mass(meta: dict, placement: Placement) -> float:
+    scale = placement.size_mm / meta["longest_mm"]
+    return (placement.mass_g if placement.mass_g is not None else meta["mass_g"] * scale**3) / 1000
+
+
+def drop_body_pose(decomp, placement: Placement, scale: float) -> tuple[list[float], list[float]]:
+    quat = placement_quat(placement)
+    rotation = np.empty(9)
+    mujoco.mju_quat2Mat(rotation, quat)
+    vertices = np.concatenate([piece.vertices for piece in decomp.pieces]) * scale
+    rotated = vertices @ rotation.reshape(3, 3).T
+    lo, hi = rotated.min(axis=0), rotated.max(axis=0)
+    center_xy = (lo[:2] + hi[:2]) / 2
+    pos = [placement.x_mm / 1000 - center_xy[0],
+           placement.y_mm / 1000 - center_xy[1],
+           TABLE_TOP_Z + 0.005 - lo[2]]
+    return [float(v) for v in pos], quat.tolist()
 
 
 def object_dir(object_id: str) -> Path:
@@ -123,7 +190,8 @@ def save_upload(content: bytes, name: str, longest_mm: float, mass_g: float) -> 
     return {**meta, "cache_hit": False}
 
 
-def add_saved_object(spec: mujoco.MjSpec, object_id: str) -> None:
+def add_saved_object(spec: mujoco.MjSpec, object_id: str,
+                     placement_override: Placement | None = None) -> None:
     meta = read_object(object_id)
     if not meta["placeable"]:
         raise ValueError("object failed loading or decomposition and cannot be placed")
@@ -133,8 +201,21 @@ def add_saved_object(spec: mujoco.MjSpec, object_id: str) -> None:
     decomp = load_cached_decomposition(glb, meta["assumed_scale"], folder / "cache")
     if decomp is None:
         raise ValueError("cached collision pieces are missing")
+    saved = (read_placement(object_id) if placement_override is None
+             and (folder / "placement.json").is_file() else None)
+    placement = placement_override or (Placement.model_validate(saved["placement"]) if saved else None)
+    mass = placement_mass(meta, placement) if placement else meta["mass_kg"]
     body = add_generated_body(spec, f"uploaded_{object_id[:12]}", loaded, decomp,
-                              meta["mass_kg"], folder / "generated")
+                              mass, folder / "generated")
+    if placement:
+        scale = placement.size_mm / meta["longest_mm"]
+        for mesh in spec.meshes:
+            if mesh.name.startswith(body.name + "_"):
+                mesh.scale = [scale] * 3
+        pose = (drop_body_pose(decomp, placement, scale) if placement_override is not None
+                else (saved["settled"]["pos"], saved["settled"]["quat"]))
+        body.pos, body.quat = pose
+        return
     bottom = loaded.mesh.bounds[0]
     center = (loaded.mesh.bounds[0] + loaded.mesh.bounds[1]) / 2
     body.pos = [PLACEMENT_XY[0] - float(center[0]), PLACEMENT_XY[1] - float(center[1]),

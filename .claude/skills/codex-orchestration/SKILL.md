@@ -57,6 +57,8 @@ codex exec -C <repo> -c model_reasoning_effort="medium" -s workspace-write "<pro
 - `git diff --stat`, then read the diff for the files the brief names. Check it against the brief:
   scope, interfaces, decisions honored, and that no thresholds were loosened.
 - Re-run the brief's verification commands yourself; never accept Codex's numbers unverified.
+- **UI and visual checks belong to the user** (2026-12-09): do not click through the UI in a browser. Start the
+  app, give the user a numbered click-checklist with the expected results, and wait for their verdict.
 - Delete scratch dirs Codex leaves behind (e.g. `.pytest_*`) if they are not git-ignored.
 - Record the outcome in CLAUDE.md (what landed, measured results, known gaps).
 - Tell the user what was verified, what wasn't, and what is still open.

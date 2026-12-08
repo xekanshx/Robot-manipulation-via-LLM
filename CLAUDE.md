@@ -223,6 +223,16 @@ schema/validator, executor, sessions) and a useful reference for patterns.
 
 ## Decisions log
 
+- 2026-12-09 (user): Phase 3b lift episode visually verified, so it is marked done. **Phase 4:** an uploaded object can
+  be rotated, resized and moved **in the 3D view** (TransformControls plus numeric fields), and **Drop** runs
+  about 2 s of real physics server-side and plays it back. The settled pose becomes the start state for `/api/load`
+  and the Panda agent. Resizing is a **uniform scale with mass scaling by volume**: no CoACD rerun, and the mass can
+  be overridden. A live physics session was rejected for now. Tests use a **Codex-generated object set** (cylinder,
+  sphere, mug, wine glass, thin tube, disc), lifted in free driver mode. Briefs:
+  `.claude/plans/phase4a_placement_gravity.md`, `phase4b_test_objects.md`.
+- 2026-12-09 (user): **UI and visual verification is done by the user**, not by Claude driving a browser. Claude
+  reviews code and re-runs the tests, then hands over a click-checklist.
+
 - 2026-12-08 (user): **adopt an AMP-style in-loop agent as a data generator** (after comparing
   with Apple's AMP1, arXiv 2611.09892: LLM writes Python against a sense/perceive/move SDK in a
   persistent interpreter, closed loop, no meshes, parallel gripper). Kept alongside, not replacing,

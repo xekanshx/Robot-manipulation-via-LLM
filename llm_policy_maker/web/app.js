@@ -4,6 +4,7 @@
 // draws that data.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { TransformControls } from "three/addons/controls/TransformControls.js";
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -18,7 +19,13 @@ const els = {
   uploadSubmit: $("upload-submit"), uploadStatus: $("upload-status"), savedObjects: $("saved-objects"),
   qaSection: $("qa-section"), qaOverall: $("qa-overall"), qaList: $("qa-list"), qaNote: $("qa-note"),
   chatSection: $("chat-section"),
+  placementEditor: $("placement-editor"), placeStatus: $("place-status"),
+  placeDrop: $("place-drop"), placeReset: $("place-reset"),
+  modeRotate: $("mode-rotate"), modeMove: $("mode-move"),
+  placeAutoMass: $("place-auto-mass"), placeMass: $("place-mass"),
+  placeMassOverride: $("place-mass-override"),
 };
+const placeFields = Object.fromEntries(["roll", "pitch", "yaw", "x", "y", "size"].map((k) => [k, $(`place-${k}`)]));
 
 // ---------------------------------------------------------------- renderer
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -35,6 +42,11 @@ const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100);
 camera.up.set(0, 0, 1);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
+const transform = new TransformControls(camera, renderer.domElement);
+transform.setMode("rotate");
+transform.showZ = false;
+transform.addEventListener("dragging-changed", (e) => { controls.enabled = !e.value; });
+scene.add(transform);
 
 scene.add(new THREE.HemisphereLight(0xdfe7ff, 0x30343c, 0.9));
 const sun = new THREE.DirectionalLight(0xffffff, 1.6);
@@ -51,6 +63,10 @@ let homeView = null;
 // to apply a skill's recorded pose trajectory (chat task execution, below).
 let currentBodies = null;
 let initialPoses = null;
+let uploadedBody = null;
+let loadedSize = null;
+let placementBusy = false;
+let dropToken = 0;
 
 function resize() {
   const { clientWidth: w, clientHeight: h } = els.viewport;
@@ -219,6 +235,9 @@ els.reset.addEventListener("click", resetView);
 
 function disposeRobot() {
   if (!robotRoot) return;
+  transform.detach();
+  uploadedBody = null;
+  els.placementEditor.hidden = true;
   scene.remove(robotRoot);
   robotRoot.traverse((o) => {
     if (o.isMesh || o.isLine) { o.geometry.dispose(); o.material.dispose(); }
@@ -238,14 +257,14 @@ function stopPlayback() {
   if (playTimer !== null) { clearInterval(playTimer); playTimer = null; }
 }
 
-function playFrames(frames, fps) {
+function playFrames(frames, fps, finished = null) {
   stopPlayback();
   if (!currentBodies || !frames.length) return;
   let i = 0;
   playTimer = setInterval(() => {
     applyPoses(currentBodies, frames[i]);
     i++;
-    if (i >= frames.length) stopPlayback();
+    if (i >= frames.length) { stopPlayback(); if (finished) finished(); }
   }, 1000 / (fps || 20));
 }
 
@@ -321,6 +340,132 @@ function fillList(ul, countEl, names) {
 const state = { scene: "empty", robot: null, object: null };
 const objectMeta = new Map();
 
+function placementValues() {
+  const p = {};
+  for (const [key, field] of Object.entries(placeFields)) {
+    p[`${key}${["roll", "pitch", "yaw"].includes(key) ? "_deg" : "_mm"}`] = Number(field.value);
+  }
+  p.mass_g = els.placeMassOverride.checked ? Number(els.placeMass.value) : null;
+  return p;
+}
+
+function autoMass() {
+  const meta = objectMeta.get(state.object);
+  if (!meta) return;
+  const mass = meta.mass_g * (Number(placeFields.size.value) / meta.longest_mm) ** 3;
+  els.placeAutoMass.value = mass.toFixed(3);
+  if (!els.placeMassOverride.checked) els.placeMass.value = mass.toFixed(3);
+  els.placeMass.disabled = !els.placeMassOverride.checked;
+}
+
+function bounds() {
+  uploadedBody.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  uploadedBody.traverse((item) => { if (item.isMesh) box.expandByObject(item); });
+  return box;
+}
+
+function previewPlacement() {
+  if (!uploadedBody || placementBusy) return;
+  const p = placementValues();
+  if (Object.values(p).some((v) => v !== null && !Number.isFinite(v))) return;
+  uploadedBody.scale.setScalar(p.size_mm / loadedSize);
+  uploadedBody.quaternion.setFromEuler(new THREE.Euler(
+    THREE.MathUtils.degToRad(p.roll_deg), THREE.MathUtils.degToRad(p.pitch_deg),
+    THREE.MathUtils.degToRad(p.yaw_deg), "ZYX"));
+  const box = bounds();
+  const center = box.getCenter(new THREE.Vector3());
+  uploadedBody.position.x += p.x_mm / 1000 - center.x;
+  uploadedBody.position.y += p.y_mm / 1000 - center.y;
+  uploadedBody.position.z += .755 - box.min.z;
+  autoMass();
+  transform.updateMatrixWorld(true);
+}
+
+for (const field of Object.values(placeFields)) field.addEventListener("input", previewPlacement);
+els.placeMassOverride.addEventListener("change", autoMass);
+
+function setMode(mode) {
+  transform.setMode(mode);
+  transform.showX = true; transform.showY = true; transform.showZ = mode === "rotate";
+  els.modeRotate.setAttribute("aria-pressed", String(mode === "rotate"));
+  els.modeMove.setAttribute("aria-pressed", String(mode === "translate"));
+}
+els.modeRotate.addEventListener("click", () => setMode("rotate"));
+els.modeMove.addEventListener("click", () => setMode("translate"));
+setMode("rotate");
+
+transform.addEventListener("objectChange", () => {
+  if (!uploadedBody || placementBusy) return;
+  const e = new THREE.Euler().setFromQuaternion(uploadedBody.quaternion, "ZYX");
+  for (const [key, value] of [["roll", e.x], ["pitch", e.y], ["yaw", e.z]]) {
+    placeFields[key].value = THREE.MathUtils.radToDeg(value).toFixed(2);
+  }
+  const center = bounds().getCenter(new THREE.Vector3());
+  placeFields.x.value = (center.x * 1000).toFixed(2);
+  placeFields.y.value = (center.y * 1000).toFixed(2);
+  previewPlacement();
+});
+
+const pickRay = new THREE.Raycaster();
+renderer.domElement.addEventListener("pointerdown", (event) => {
+  if (!uploadedBody || placementBusy) return;
+  const rect = renderer.domElement.getBoundingClientRect();
+  pickRay.setFromCamera(new THREE.Vector2(
+    (event.clientX - rect.left) / rect.width * 2 - 1,
+    -(event.clientY - rect.top) / rect.height * 2 + 1), camera);
+  if (pickRay.intersectObject(uploadedBody, true).length) transform.attach(uploadedBody);
+});
+
+els.placeDrop.addEventListener("click", async () => {
+  if (!state.object || !uploadedBody || placementBusy) return;
+  const placement = placementValues();
+  if (Object.values(placement).some((v) => v !== null && !Number.isFinite(v))) {
+    els.placeStatus.textContent = "Enter finite placement values."; return;
+  }
+  placementBusy = true;
+  const token = ++dropToken;
+  const objectId = state.object;
+  els.placeDrop.disabled = true;
+  transform.detach();
+  els.placeStatus.textContent = "Running gravity settle…";
+  try {
+    const res = await fetch(`/api/objects/${objectId}/drop`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scene: state.scene, robot: state.robot, placement }),
+    });
+    const out = await res.json();
+    if (token !== dropToken) return;
+    if (!res.ok) throw new Error(JSON.stringify(out.detail));
+    const report = out.settle_report;
+    els.placeStatus.textContent = `${out.status} · ${report.sim_seconds.toFixed(2)} s · robot touched: ${report.robot_touched ? "yes" : "no"}${report.contacting_geoms.length ? ` · ${report.contacting_geoms.join(", ")}` : ""}`;
+    playFrames(out.frames, out.fps, async () => {
+      if (out.status === "settled") {
+        // Reload the compiled visual scale and saved free-joint pose.
+        await load();
+        els.placeStatus.textContent = `settled · ${report.sim_seconds.toFixed(2)} s · robot touched: ${report.robot_touched ? "yes" : "no"}`;
+      } else {
+        transform.attach(uploadedBody);
+      }
+      placementBusy = false;
+      els.placeDrop.disabled = false;
+    });
+  } catch (err) {
+    els.placeStatus.textContent = `Drop failed: ${err.message}`;
+    placementBusy = false;
+    els.placeDrop.disabled = false;
+    transform.attach(uploadedBody);
+  }
+});
+
+els.placeReset.addEventListener("click", async () => {
+  if (!state.object || placementBusy) return;
+  const res = await fetch(`/api/objects/${state.object}/placement`, { method: "DELETE" });
+  if (!res.ok) { els.placeStatus.textContent = `Reset failed: ${res.status}`; return; }
+  await load();
+  els.placeStatus.textContent = "Reset to upright.";
+});
+
 function showQa(meta) {
   els.qaSection.hidden = !meta;
   if (!meta) return;
@@ -391,6 +536,10 @@ const store = {
 
 let loadToken = 0;
 async function load() {
+  ++dropToken;
+  placementBusy = false;
+  els.placeDrop.disabled = false;
+  stopPlayback();
   if (!state.robot) {
     els.overlay.textContent = "Choose a robot to load it.";
     return;
@@ -414,6 +563,25 @@ async function load() {
     robotRoot = built.root;
     currentBodies = built.bodies;
     initialPoses = loaded.scene.poses;
+    if (loaded.object_body !== null) {
+      const placementResponse = await fetch(`/api/objects/${loaded.object_id}/placement`);
+      if (!placementResponse.ok) throw new Error(`placement ${placementResponse.status}`);
+      const saved = await placementResponse.json();
+      if (token !== loadToken) return;
+      uploadedBody = currentBodies[loaded.object_body];
+      loadedSize = saved.settled ? saved.placement.size_mm : objectMeta.get(loaded.object_id).longest_mm;
+      const p = saved.placement;
+      for (const [key, value] of [["roll", p.roll_deg], ["pitch", p.pitch_deg], ["yaw", p.yaw_deg],
+                                   ["x", p.x_mm], ["y", p.y_mm], ["size", p.size_mm]]) {
+        placeFields[key].value = value;
+      }
+      els.placeMassOverride.checked = p.mass_g !== null;
+      autoMass();
+      if (p.mass_g !== null) els.placeMass.value = p.mass_g;
+      els.placementEditor.hidden = false;
+      transform.attach(uploadedBody);
+      els.placeStatus.textContent = saved.status === "settled" ? "Saved settled pose loaded." : "Upright default loaded.";
+    }
     scene.add(robotRoot);
     frameRobot(robotRoot);
     showInfo(loaded);
