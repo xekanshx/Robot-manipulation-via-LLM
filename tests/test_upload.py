@@ -2,23 +2,21 @@
 from __future__ import annotations
 
 import io
-import json
 import math
-import struct
 import time
-import zlib
 
 from fastapi.testclient import TestClient
 import mujoco
 import numpy as np
 import trimesh
+from PIL import Image
 
 from llm_policy_maker import app as app_module
 from llm_policy_maker import collision_proxy, uploads
 from llm_policy_maker.robots import build
 from llm_policy_maker.collision_proxy import DecompositionResult, add_generated_body, load_and_validate
 from llm_policy_maker.scenes import base_spec
-from llm_policy_maker.export import export
+from llm_policy_maker.export import export, texture_files
 
 
 def _sample_glb() -> bytes:
@@ -142,64 +140,106 @@ def test_upload_size_limit(monkeypatch):
     assert response.status_code == 413
 
 
-def test_textured_glb_obj_round_trip_loses_texture(tmp_path):
-    """Document the current visual limitation with a real embedded PNG GLB."""
-    def chunk(kind, data):
-        return (struct.pack(">I", len(data)) + kind + data
-                + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff))
-
-    source = trimesh.Scene(trimesh.creation.box(extents=(.02, .04, .02))).export(file_type="glb")
-    json_length = struct.unpack_from("<I", source, 12)[0]
-    gltf = json.loads(source[20:20 + json_length])
-    binary_offset = 20 + json_length
-    binary_length = struct.unpack_from("<I", source, binary_offset)[0]
-    binary = bytearray(source[binary_offset + 8:binary_offset + 8 + binary_length])
-    pixel = b"\x00\xff\x00\x00\xff"  # filter byte + one red RGBA pixel
-    png = (b"\x89PNG\r\n\x1a\n"
-           + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0))
-           + chunk(b"IDAT", zlib.compress(pixel)) + chunk(b"IEND", b""))
-    offset = len(binary)
-    binary.extend(png)
-    binary.extend(b"\0" * (-len(binary) % 4))
-    gltf["buffers"][0]["byteLength"] = len(binary)
-    gltf["bufferViews"].append({"buffer": 0, "byteOffset": offset, "byteLength": len(png)})
-    gltf["images"] = [{"bufferView": len(gltf["bufferViews"]) - 1, "mimeType": "image/png"}]
-    gltf["textures"] = [{"source": 0}]
-    gltf["materials"] = [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}]
-    gltf["meshes"][0]["primitives"][0]["material"] = 0
-    encoded = json.dumps(gltf, separators=(",", ":")).encode()
-    encoded += b" " * (-len(encoded) % 4)
-    glb = (struct.pack("<4sII", b"glTF", 2, 12 + 8 + len(encoded) + 8 + len(binary))
-           + struct.pack("<I4s", len(encoded), b"JSON") + encoded
-           + struct.pack("<I4s", len(binary), b"BIN\0") + binary)
-    path = tmp_path / "textured.glb"
-    path.write_bytes(glb)
-    loaded = load_and_validate(path, 1.0)
-    assert loaded.mesh.visual.kind == "texture"
-    hull = trimesh.Trimesh(vertices=loaded.mesh.vertices, faces=loaded.mesh.faces, process=False)
+def _visual_spec(tmp_path, meshes):
     spec = base_spec()
-    add_generated_body(spec, "textured_object", loaded,
-                       DecompositionResult(True, [hull], 1, float(hull.volume)), .01, tmp_path / "body")
-    model = spec.compile()
-    data = mujoco.MjData(model)
-    mujoco.mj_forward(model, data)
-    output = export(model, data)
-    assert model.ntex == 0 and not output["tmeshes"]
+    for name, mesh in meshes:
+        glb = tmp_path / f"{name}.glb"
+        glb.write_bytes(trimesh.Scene(mesh).export(file_type="glb"))
+        loaded = load_and_validate(glb, 1.0)
+        hull = trimesh.Trimesh(vertices=loaded.mesh.vertices, faces=loaded.mesh.faces, process=False)
+        add_generated_body(spec, name, loaded,
+                           DecompositionResult(True, [hull], 1, float(hull.volume)),
+                           .01, tmp_path / "body")
+    return spec, spec.compile()
 
 
-def test_glb_material_is_lost_in_obj_visual_round_trip(tmp_path):
-    mesh = trimesh.creation.box(extents=(0.02, 0.02, 0.02))
+def _textured_box():
+    mesh = trimesh.creation.box(extents=(.02, .02, .02))
+    pixels = np.array([[[255, 0, 0], [0, 255, 0]],
+                       [[0, 0, 255], [255, 255, 0]]], dtype=np.uint8)
+    uv = mesh.vertices[:, :2] / .02 + .5
     mesh.visual = trimesh.visual.TextureVisuals(
-        uv=np.zeros((len(mesh.vertices), 2)),
+        uv=uv, material=trimesh.visual.material.PBRMaterial(
+            baseColorTexture=Image.fromarray(pixels, "RGB")))
+    return mesh
+
+
+def test_textured_glb_keeps_texture_in_mujoco_and_export(tmp_path):
+    spec, model = _visual_spec(tmp_path, [("textured", _textured_box())])
+    gid = model.geom("textured_visual_geom").id
+    mat = int(model.geom_matid[gid])
+    assert mat >= 0
+    rgb = int(mujoco.mjtTextureRole.mjTEXROLE_RGB)
+    tex = int(model.mat_texid[mat, rgb])
+    assert tex >= 0
+    assert model.mesh_texcoordadr[model.geom_dataid[gid]] >= 0
+    assert "\nvt " in (tmp_path / "body" / "textured.obj").read_text()
+    files = texture_files(spec)
+    texname = model.texture(tex).name
+    assert files[texname].is_file() and files[texname].suffix == ".png"
+    output = export(model, mujoco.MjData(model))
+    assert any(item.get("tex") == texname and "tmesh" in item for item in output["geoms"])
+
+
+def test_base_color_factor_and_vertex_colors(tmp_path):
+    red = trimesh.creation.box(extents=(.02, .02, .02))
+    red.visual = trimesh.visual.TextureVisuals(
+        uv=np.zeros((len(red.vertices), 2)),
         material=trimesh.visual.material.PBRMaterial(baseColorFactor=[255, 0, 0, 255]))
-    glb = tmp_path / "colored.glb"
-    glb.write_bytes(trimesh.Scene(mesh).export(file_type="glb"))
-    loaded = load_and_validate(glb, 1.0)
-    assert getattr(loaded.mesh.visual, "material", None) is not None
-    hull = loaded.mesh.copy()  # The source is already a convex box; SciPy is optional.
-    decomposition = DecompositionResult(True, [hull], 1, float(hull.volume))
+    colored = trimesh.creation.box(extents=(.02, .02, .02))
+    colors = np.tile([255, 0, 0, 255], (len(colored.vertices), 1))
+    colors[len(colors) // 2:] = [0, 0, 255, 255]
+    colored.visual.vertex_colors = colors
+    plain = trimesh.creation.box(extents=(.02, .02, .02))
+    _, model = _visual_spec(tmp_path, [("red", red), ("colored", colored), ("plain", plain)])
+    assert np.allclose(model.geom_rgba[model.geom("red_visual_geom").id], [1, 0, 0, 1])
+    assert model.geom_matid[model.geom("colored_visual_geom").id] >= 0
+    assert model.geom_matid[model.geom("plain_visual_geom").id] == -1
+
+
+def test_two_textured_instances_compile(tmp_path):
+    spec, model = _visual_spec(tmp_path, [("first", _textured_box()),
+                                        ("second", _textured_box())])
+    assert model.geom_matid[model.geom("first_visual_geom").id] >= 0
+    assert model.geom_matid[model.geom("second_visual_geom").id] >= 0
+    assert len(texture_files(spec)) == 2
+
+
+def test_existing_hammer_upload_is_textured():
+    hammer = next(uploads.UPLOADS_DIR.glob("c1ed865e*/object.glb"), None)
+    if hammer is None:
+        return
     spec = base_spec()
-    add_generated_body(spec, "colored", loaded, decomposition, 0.01, tmp_path / "body")
+    uploads.add_saved_object(spec, hammer.parent.name)
     model = spec.compile()
-    gid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "colored_visual_geom")
-    assert model.geom_matid[gid] == -1
+    gid = model.geom(f"uploaded_{hammer.parent.name[:12]}_visual_geom").id
+    mat = int(model.geom_matid[gid])
+    assert mat >= 0
+    rgb = int(mujoco.mjtTextureRole.mjTEXROLE_RGB)
+    assert model.mat_texid[mat, rgb] >= 0
+
+
+def test_upload_job_reports_stages_and_result(tmp_path, monkeypatch):
+    monkeypatch.setattr(uploads, "UPLOADS_DIR", tmp_path / "uploads")
+    client = TestClient(app_module.app)
+    assert client.get("/api/upload_jobs/nope").status_code == 404
+    bad = client.post("/api/upload_jobs", files={"file": ("x.txt", b"glTF")},
+                      data={"name": "x", "longest_dimension_mm": "85", "mass_g": "100"})
+    assert bad.status_code == 422
+    started = client.post("/api/upload_jobs",
+                          files={"file": ("sample.glb", io.BytesIO(_sample_glb()), "model/gltf-binary")},
+                          data={"name": "sample", "longest_dimension_mm": "85", "mass_g": "100"})
+    assert started.status_code == 200, started.text
+    job_id = started.json()["job_id"]
+    seen = set()
+    deadline = time.time() + 300
+    while time.time() < deadline:
+        job = client.get(f"/api/upload_jobs/{job_id}").json()
+        seen.add(job["stage"])
+        if job["done"]:
+            break
+        time.sleep(0.05)
+    assert job["done"] and "error" not in job, job
+    assert job["result"]["placeable"] and job["result"]["piece_count"] > 0
+    assert job["stage"] == "interaction"  # last stage the pipeline reported
+    assert job["elapsed_s"] >= 0

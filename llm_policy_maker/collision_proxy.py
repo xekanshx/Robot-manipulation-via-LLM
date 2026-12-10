@@ -15,7 +15,7 @@ import json
 import math
 from pathlib import Path
 import re
-from typing import Literal
+from typing import Callable, Literal
 
 import mujoco
 import numpy as np
@@ -221,6 +221,54 @@ def _resolved_mass(loaded: LoadedMesh, mass_kg: float | None,
     return float(mass_kg)
 
 
+def _unit_rgba(color) -> list[float]:
+    values = np.asarray(color, dtype=float).reshape(-1)
+    if values.max() > 1:
+        values = values / 255.0
+    if len(values) == 3:
+        values = np.append(values, 1.0)
+    return values.tolist()
+
+
+def _visual_appearance(mesh, out: Path, name: str, spec: mujoco.MjSpec) -> dict:
+    """Turn trimesh visuals into MuJoCo's explicit texture/material binding."""
+    import trimesh
+
+    visual = mesh.visual
+    if isinstance(visual, trimesh.visual.ColorVisuals) and visual.kind is not None:
+        colors = (visual.vertex_colors if visual.kind == "vertex"
+                  else visual.face_colors)
+        if np.all(colors == colors[0]):
+            return {"rgba": _unit_rgba(colors[0])}
+        mesh.visual = visual.to_texture()
+        visual = mesh.visual
+
+    if not isinstance(visual, trimesh.visual.TextureVisuals):
+        return {}
+    material = visual.material
+    image = getattr(material, "baseColorTexture", None)
+    if image is None:
+        image = getattr(material, "image", None)
+    factor = getattr(material, "baseColorFactor", None)
+    if factor is None:
+        factor = getattr(material, "diffuse", None)
+    rgba = _unit_rgba(factor) if factor is not None else [1.0] * 4
+    if image is None:
+        return {"rgba": rgba} if factor is not None and rgba != [1.0] * 4 else {}
+
+    image = image.convert("RGBA" if image.mode in ("RGBA", "LA", "P") else "RGB")
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    png = buffer.getvalue()
+    texname = f"{name}_tex_{hashlib.sha256(png).hexdigest()[:10]}"
+    path = out / f"{texname}.png"
+    path.write_bytes(png)
+    spec.add_texture(name=texname, type=mujoco.mjtTexture.mjTEXTURE_2D, file=str(path))
+    matname = f"{texname}_mat"
+    spec.add_material(name=matname, textures=["", texname], rgba=rgba)
+    return {"material": matname}
+
+
 def add_generated_body(spec: mujoco.MjSpec, name: str, loaded: LoadedMesh,
                        decomp: DecompositionResult, mass_kg: float | None,
                        out_dir: str | Path, density_kg_m3: float = 1000.0) -> mujoco.MjsBody:
@@ -232,12 +280,15 @@ def add_generated_body(spec: mujoco.MjSpec, name: str, loaded: LoadedMesh,
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     visual = out / f"{name}.obj"
-    loaded.mesh.export(visual)
+    visual_mesh = loaded.mesh.copy()
+    appearance = _visual_appearance(visual_mesh, out, name, spec)
+    visual_mesh.export(visual)
     spec.add_mesh(name=f"{name}_visual", file=str(visual))
     body = spec.worldbody.add_body(name=name)
     body.add_freejoint(name=f"{name}_free")
     body.add_geom(name=f"{name}_visual_geom", type=mujoco.mjtGeom.mjGEOM_MESH,
-                  meshname=f"{name}_visual", group=0, contype=0, conaffinity=0, mass=mass)
+                  meshname=f"{name}_visual", group=0, contype=0, conaffinity=0, mass=mass,
+                  **appearance)
     for i, piece in enumerate(decomp.pieces):
         meshname = f"{name}_proxy_{i}"
         piece.export(out / f"{meshname}.obj")
@@ -257,15 +308,18 @@ def geometry_qa(loaded: LoadedMesh, decomp: DecompositionResult,
     try:
         import trimesh
 
-        rng = np.random.default_rng(0)
         points, _ = trimesh.sample.sample_surface(loaded.mesh, samples, seed=0)
-        # Naive nearest avoids an undeclared rtree dependency. Hull triangle
-        # counts are small; chunks cap peak memory for complex objects.
-        nearest = np.full(len(points), np.inf)
-        for piece in decomp.pieces:
-            for start in range(0, len(points), 100):
-                _, distance, _ = trimesh.proximity.closest_point_naive(piece, points[start:start + 100])
-                nearest[start:start + 100] = np.minimum(nearest[start:start + 100], distance)
+        # Naive nearest avoids an undeclared rtree dependency. All hull
+        # triangles go into one unprocessed soup so each point chunk is a
+        # single vectorized pass (same minimum as looping piece by piece, a
+        # few times faster); chunks cap peak memory for complex objects.
+        triangles = np.concatenate([np.asarray(piece.triangles) for piece in decomp.pieces])
+        soup = trimesh.Trimesh(triangles.reshape(-1, 3), np.arange(len(triangles) * 3).reshape(-1, 3),
+                               process=False)
+        nearest = np.empty(len(points))
+        for start in range(0, len(points), 64):
+            _, distance, _ = trimesh.proximity.closest_point_naive(soup, points[start:start + 64])
+            nearest[start:start + 64] = distance
         p95 = float(np.percentile(nearest, 95))
         diag = float(np.linalg.norm(loaded.mesh.extents))
         ratio = (decomp.total_hull_volume_m3 / loaded.volume_m3
@@ -481,13 +535,17 @@ def _failure_report(detail: str, out_dir: Path, scale: float, mass: float | None
 def run_pipeline(path: str | Path, mass_kg: float | None, out_dir: str | Path,
                  probes: list[Probe] | None = None, params: DecompositionParams | None = None,
                  assumed_scale: float = 1.0, density_kg_m3: float = 1000.0,
-                 cache_dir: str | Path | None = None, name: str = "object") -> PipelineReport:
+                 cache_dir: str | Path | None = None, name: str = "object",
+                 progress: Callable[[str], None] | None = None) -> PipelineReport:
+    """progress, if given, is called with a short stage name as each stage starts."""
     out = Path(out_dir)
+    stage = progress or (lambda _name: None)
     try:
         path = Path(path)
         params = params or DecompositionParams()
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         safe = _safe_name(name, digest)
+        stage("load")
         loaded = load_and_validate(path, assumed_scale)
         mass = _resolved_mass(loaded, mass_kg, density_kg_m3)
         load = Result.make("pass", "mesh loaded; scale is caller-assumed unless declared in source",
@@ -506,6 +564,7 @@ def run_pipeline(path: str | Path, mass_kg: float | None, out_dir: str | Path,
                       for i in range(manifest["piece_count"])]
             decomp = DecompositionResult(True, pieces, len(pieces), float(sum(p.volume for p in pieces)), params)
         if decomp is None:
+            stage("decomposition")
             decomp = decompose(loaded.mesh, params)
             if decomp.ok and cached:
                 cached.mkdir(parents=True, exist_ok=True)
@@ -519,9 +578,13 @@ def run_pipeline(path: str | Path, mass_kg: float | None, out_dir: str | Path,
             return PipelineReport("fail", load, fail, skip, skip, skip, skip, 0,
                                   assumed_scale, loaded.units_detected_from_file, mass, str(out))
         decomposition = Result.make("pass", "convex pieces generated", piece_count=decomp.piece_count)
+        stage("geometry")
         geometry = geometry_qa(loaded, decomp)
+        stage("cavity")
         cavity = cavity_qa(loaded, decomp, probes)
+        stage("physics")
         physics = physics_qa(loaded, decomp, mass, out_dir=out / safe)
+        stage("interaction")
         interaction = interaction_qa(loaded, decomp, probes or [], mass, out / safe)
         statuses = [geometry.status, cavity.status, physics.status, interaction.status]
         status: Status = "fail" if "fail" in statuses else "unknown" if "unknown" in statuses else "pass"

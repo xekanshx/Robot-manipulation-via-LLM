@@ -1,0 +1,26 @@
+[
+  {
+    "name": "phone",
+    "longest_mm": 150.0,
+    "mass_g": 180,
+    "challenge": "flat slab: 8 mm tall, 75 mm wide"
+  },
+  {
+    "name": "book",
+    "longest_mm": 230.0,
+    "mass_g": 400,
+    "challenge": "flat and wider than the gripper in every direction"
+  },
+  {
+    "name": "mouse",
+    "longest_mm": 110.0,
+    "mass_g": 90,
+    "challenge": "smooth dome, 60 mm wide"
+  },
+  {
+    "name": "bottle",
+    "longest_mm": 220.0,
+    "mass_g": 350,
+    "challenge": "tall, 65 mm body, narrow neck"
+  }
+]

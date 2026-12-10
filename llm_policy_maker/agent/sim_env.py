@@ -7,7 +7,10 @@ from typing import Callable
 import mujoco
 import numpy as np
 
+from llm_policy_maker import profiles
+from llm_policy_maker.bench import body_name, display_names
 from llm_policy_maker.robots import build
+from llm_policy_maker.uploads import read_object
 
 CAMERAS = {
     "cam_left": ((-0.68, 0.48, 1.48), (-0.17, 0.12, 0.78)),
@@ -16,7 +19,16 @@ CAMERAS = {
 WRIST_CAMERA_POS = (0.0, 0.0, 0.035)
 CAMERA_FOVY = 55.0
 CONTROL_HZ = 20
-TCP_LOCAL = (0.0, 0.0, 0.04)
+ROBOT_ID = "franka_panda"
+PROFILE = profiles.get(ROBOT_ID)
+# The TCP is the finger-pad centre (2026-12-10; was 4 cm below the hand, 63 mm above the pads).
+TCP_LOCAL = PROFILE.tcp_local
+# Before the first observation the table runs with the robot held still until
+# every movable object is at rest (an unstable pose shows up here, not mid-task).
+SETTLE_MIN_S = 0.3
+SETTLE_MAX_S = 2.0
+SETTLE_SPEED_M_S = 0.005
+SETTLE_SPIN_RAD_S = 0.05
 
 
 def _look_quat(eye, target):
@@ -32,9 +44,16 @@ def _look_quat(eye, target):
 
 
 class AgentEnv:
-    def __init__(self, object_id: str, *, resolution=(640, 480), video_resolution=(256, 256),
+    def __init__(self, object_id: str | None = None, *, resolution=(640, 480), video_resolution=(256, 256),
                  max_sim_seconds=30.0, recorder_hook: Callable | None = None,
-                 target_xy: tuple[float, float] | None = None):
+                 target_xy: tuple[float, float] | None = None,
+                 bench: list[dict] | None = None, target_iid: str | None = None):
+        """Either one legacy object (`object_id`, body uploaded_<id12>) or the
+        saved upload-bench layout (`bench` instances, bodies bench_<iid>).
+        `target_iid` names the bench object the privileged checker watches;
+        without it (a free-form command) there is no tracked object."""
+        if (object_id is None) == (bench is None):
+            raise ValueError("give exactly one of object_id or bench")
         self.object_id = object_id
         self.resolution = tuple(resolution)
         self.video_resolution = tuple(video_resolution)
@@ -53,18 +72,64 @@ class AgentEnv:
             spec.visual.global_.offwidth = max(640, *self.resolution, *self.video_resolution)
             spec.visual.global_.offheight = max(480, *self.resolution, *self.video_resolution)
 
-        self.model, self.data, self.spec = build("franka_panda", "upload_bench", object_id, add_cameras)
+        if bench is None:
+            self.model, self.data, self.spec = build("franka_panda", "upload_bench", object_id, add_cameras)
+            object_names = {f"uploaded_{object_id[:12]}": read_object(object_id)["name"]}
+            target_body = f"uploaded_{object_id[:12]}"
+        else:
+            self.model, self.data, self.spec = build("franka_panda", "upload_bench", None, add_cameras,
+                                                     bench=bench)
+            names = display_names(bench)
+            object_names = {body_name(inst["iid"]): names[inst["iid"]] for inst in bench}
+            target_body = body_name(target_iid) if target_iid else None
+        # Movable objects on the table: body name -> name shown to the agent.
+        self.object_names = object_names
+        self.object_bodies = [self.model.body(n).id for n in object_names]
         self.camera_names = tuple(CAMERAS) + ("cam_wrist",)
         self._renderers = {}
         self.joints = [self.model.joint(f"panda_joint{i}").qposadr[0] for i in range(1, 8)]
         self.grip_joints = [self.model.joint(f"panda_finger_joint{i}").qposadr[0] for i in (1, 2)]
-        self.object_body = self.model.body(f"uploaded_{object_id[:12]}").id
+        self.object_body = self.model.body(target_body).id if target_body else None
         self.hand_body = self.model.body("panda_hand").id
-        self.initial_object_pos = self.data.xpos[self.object_body].copy()
-        self.initial_object_quat = self.data.xquat[self.object_body].copy()
+        self.settle_report = self._settle()
+        # Every movable object's resting orientation (checkers: did it tip?).
+        self.initial_quats = {b: self.data.xquat[b].copy() for b in self.object_bodies}
+        if self.object_body is not None:
+            self.initial_object_pos = self.data.xpos[self.object_body].copy()
+            self.initial_object_quat = self.data.xquat[self.object_body].copy()
         self.start_time = float(self.data.time)
         self.ticks = 0
         self.render_seconds = 0.0
+
+    def _settle(self) -> dict:
+        """Step physics with the robot holding its pose until the objects rest.
+        Returns the settle time and every object that moved more than 5 mm or
+        tipped more than 5 degrees (e.g. a mug saved in an unstable pose)."""
+        start = {b: (self.data.xpos[b].copy(), self.data.xmat[b].reshape(3, 3)[:, 2].copy())
+                 for b in self.object_bodies}
+        dofs = [self.model.jnt_dofadr[self.model.body_jntadr[b]] for b in self.object_bodies
+                if self.model.body_jntadr[b] >= 0]
+        steps_per_check = round(0.05 / self.model.opt.timestep)
+        t0 = self.data.time
+        while True:
+            for _ in range(steps_per_check):
+                mujoco.mj_step(self.model, self.data)
+            elapsed = self.data.time - t0
+            resting = all(np.linalg.norm(self.data.qvel[d:d+3]) < SETTLE_SPEED_M_S
+                          and np.linalg.norm(self.data.qvel[d+3:d+6]) < SETTLE_SPIN_RAD_S for d in dofs)
+            if (elapsed >= SETTLE_MIN_S and resting) or elapsed >= SETTLE_MAX_S:
+                break
+        moved = []
+        for b, (pos, up) in start.items():
+            shift = float(np.linalg.norm(self.data.xpos[b] - pos))
+            tilt = float(np.degrees(np.arccos(np.clip(up @ self.data.xmat[b].reshape(3, 3)[:, 2], -1, 1))))
+            if shift > 0.005 or tilt > 5:
+                moved.append({"name": self.object_names[self.model.body(b).name],
+                              "shift_mm": round(shift * 1000, 1), "tilt_deg": round(tilt, 1)})
+        return {"seconds": round(float(elapsed), 2), "at_rest": bool(resting), "moved": moved}
+
+    def is_object(self, body_name: str) -> bool:
+        return body_name in self.object_names
 
     @property
     def remaining(self):

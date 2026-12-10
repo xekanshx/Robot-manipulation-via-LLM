@@ -9,8 +9,12 @@ import imageio.v3 as iio
 import mujoco
 import numpy as np
 
+from llm_policy_maker.robots import set_panda_grip
 from sim.arm_ik import ArmIK
-from .sim_env import CONTROL_HZ, TCP_LOCAL
+from .sim_env import CONTROL_HZ, PROFILE, TCP_LOCAL
+
+GRIP_SETTLE_TICKS = 40      # gripper() waits at most 2 s for the fingers to stop
+GRIP_STILL_M = 0.0002       # opening change per tick below which the fingers count as stopped
 
 
 class MotionRefused(RuntimeError):
@@ -43,15 +47,33 @@ class AgentSDK:
         return {"caption": caption, "shape": list(array.shape)}
 
     def observe(self):
-        """Return robot joints, world TCP pose, gripper width, time and three RGB views."""
+        """Return robot joints, world TCP pose (the finger-pad centre), gripper width, whether the
+        fingers are stopped on something ("grasped"), time and three RGB views."""
         for cam in self.env.camera_names:
             self._image(self.env.render(cam), cam)
         pos, quat = self.ik.ee_pose(self.env.data)
         return {"joints": self.env.data.qpos[self.env.joints].tolist(),
                 "tcp": {"pos": pos.tolist(), "quat": quat.tolist()},
-                "gripper_opening_m": float(sum(self.env.data.qpos[self.env.grip_joints])),
+                "gripper_opening_m": self._opening(), "grasped": self._grasped(),
                 "time_used_s": float(self.env.data.time-self.env.start_time),
                 "remaining_s": self.env.remaining, "images": list(self.env.camera_names)}
+
+    def profile(self):
+        """Robot numbers for writing robot-independent skills (meters, newtons, kg): tcp_to_fingertip_m
+        (the fingertips reach this far below the TCP), pad_height_m, max_opening_m, grip_force_default_n,
+        grip_force_max_n, grip_speed_m_s, payload_kg, reach_m, end_effector."""
+        return PROFILE.as_dict()
+
+    def _opening(self):
+        return float(sum(self.env.data.qpos[self.env.grip_joints]))
+
+    def _grasped(self):
+        """Proprioception only: the fingers are commanded narrower than they are, and not moving."""
+        commanded = self.env.data.ctrl[7] / 255 * PROFILE.max_opening_m
+        speed = float(np.abs(self.env.data.qvel[[self.env.model.jnt_dofadr[self.env.model.joint(f"panda_finger_joint{i}").id]
+                                                 for i in (1, 2)]]).max())
+        opening = self._opening()
+        return bool(opening > 0.001 and opening > commanded + 0.002 and speed < 0.01)
 
     def rgb(self, cam):
         """Return a camera RGB image as an HxWx3 numpy array."""
@@ -87,7 +109,8 @@ class AgentSDK:
         return np.concatenate(points), np.concatenate(colors)
 
     def objects(self):
-        """Visible bodies from rendered geom IDs. The perfect segmenter label is the one deliberate perception privilege."""
+        """Visible bodies from rendered geom IDs. The perfect segmenter label is the one deliberate perception privilege.
+        Movable objects also carry "name" (e.g. "cup #2") and "movable": True."""
         groups = {}
         for cam in self.env.camera_names:
             seg = self.env.render(cam, "segment")[:, :, 0]
@@ -111,7 +134,7 @@ class AgentSDK:
             pts = np.concatenate(item["points"])
             # Transparent marker pixels can alias a mesh segid at their edge.
             # Keep the visible object cluster without relying on true bounds.
-            if name.startswith("uploaded_") and len(pts) > 10:
+            if self.env.is_object(name) and len(pts) > 10:
                 median = np.median(pts, axis=0)
                 distances = np.linalg.norm(pts-median, axis=1)
                 radius = max(.035, 3*np.median(distances))
@@ -120,7 +143,9 @@ class AgentSDK:
             sampled = pts[::max(1, len(pts)//20000)]
             center = (np.min(pts, axis=0)+np.max(pts, axis=0))/2
             _, axes = np.linalg.eigh(np.cov(sampled.T))
-            result.append({"label": name, "counts": item["counts"], "points": len(pts),
+            extra = ({"name": self.env.object_names[name], "movable": True}
+                     if self.env.is_object(name) else {})
+            result.append({"label": name, **extra, "counts": item["counts"], "points": len(pts),
                            "centroid": center.tolist(), "extents": np.ptp(pts, axis=0).tolist(),
                            "min_z": float(np.min(pts[:, 2])), "max_z": float(np.max(pts[:, 2])),
                            "principal_axes": axes[:, ::-1].T.tolist()})
@@ -199,10 +224,14 @@ class AgentSDK:
         copy = mujoco.MjData(self.env.model)
         copy.qpos[:] = self.env.data.qpos
         initial_tcp, _ = self.ik.ee_pose(self.env.data)
-        object_adr = self.env.model.jnt_qposadr[self.env.model.body_jntadr[self.env.object_body]]
-        carried = any(self.env.object_body in (self.env.model.geom_bodyid[c.geom1], self.env.model.geom_bodyid[c.geom2])
-                      and any("finger" in self.env.model.body(self.env.model.geom_bodyid[g]).name for g in (c.geom1, c.geom2))
-                      for c in self.env.data.contact)
+        model = self.env.model
+        # Objects currently in finger contact are assumed to move with the TCP.
+        carried_bodies = {b for c in self.env.data.contact
+                          for b in (model.geom_bodyid[c.geom1], model.geom_bodyid[c.geom2])
+                          if b in self.env.object_bodies
+                          and any("finger" in model.body(model.geom_bodyid[g]).name for g in (c.geom1, c.geom2))}
+        carried_adrs = [model.jnt_qposadr[model.body_jntadr[b]] for b in sorted(carried_bodies)]
+        carried = bool(carried_adrs)
         prev = self.env.data.qpos[self.env.joints].copy()
         for index, (_, target, _, allowed) in enumerate(plans):
             for alpha in np.linspace(0, 1, 11)[1:]:
@@ -210,7 +239,8 @@ class AgentSDK:
                 mujoco.mj_forward(self.env.model, copy)
                 if carried:
                     tcp, _ = self.ik.ee_pose(copy)
-                    copy.qpos[object_adr:object_adr+3] = self.env.data.qpos[object_adr:object_adr+3] + tcp-initial_tcp
+                    for adr in carried_adrs:
+                        copy.qpos[adr:adr+3] = self.env.data.qpos[adr:adr+3] + tcp-initial_tcp
                     mujoco.mj_forward(self.env.model, copy)
                 for c in copy.contact:
                     b1, b2 = [self.env.model.body(self.env.model.geom_bodyid[g]).name for g in (c.geom1, c.geom2)]
@@ -222,9 +252,9 @@ class AgentSDK:
                         continue
                     if other.startswith("panda_") and b1 != b2:
                         return {"ok": False, "reason": f"collision predicted with self ({b1}, {b2})", "per_waypoint": index}
-                    if other == "table" or other.startswith("uploaded_"):
+                    if other == "table" or self.env.is_object(other):
                         final_grasp = index == len(plans)-1 and alpha >= .9
-                        if allowed and (carried or final_grasp) and other.startswith("uploaded_") and ("finger" in robot[0] or robot[0] == "panda_hand"):
+                        if allowed and (carried or final_grasp) and self.env.is_object(other) and ("finger" in robot[0] or robot[0] == "panda_hand"):
                             continue
                         return {"ok": False, "reason": f"collision predicted with {other} by {robot[0]}", "per_waypoint": index}
             prev = target
@@ -264,25 +294,40 @@ class AgentSDK:
 
     @staticmethod
     def _grip_ctrl(width):
+        top = PROFILE.max_opening_m
         if width == "open":
-            width = .08
+            width = top
         elif width == "close":
             width = 0.0
         width = float(width)
-        if not 0 <= width <= .08:
-            raise MotionRefused("gripper width must be 0..0.08 m")
-        return width/.08*255
+        if not 0 <= width <= top:
+            raise MotionRefused(f"gripper width must be 0..{top} m")
+        return width/top*255
 
-    def gripper(self, width_m, force=None):
-        """Command parallel gripper width in meters or 'open'/'close'."""
+    def gripper(self, width_m, force=None, speed=None):
+        """Move the fingers to a width in meters, or 'open'/'close', and wait until they stop
+        (at most 2 s). Each finger pushes with at most `force` newtons (default 20, max 70) at
+        `speed` m/s (default 0.05); the force stays in effect, e.g. while carrying, until the next
+        gripper() call. Returns the opening in meters; observe()["grasped"] tells if it stopped on
+        an object."""
         ctrl = self._grip_ctrl(width_m)
-        if force is not None and not 0 < float(force) <= 100:
-            raise MotionRefused("gripper force must be 0..100 N")
-        if force is not None:
-            self.env.model.actuator_forcerange[7] = [-float(force), float(force)]
-        for _ in range(10):
+        force = PROFILE.grip_force_default_n if force is None else float(force)
+        speed = PROFILE.grip_speed_m_s if speed is None else float(speed)
+        if not 0 < force <= PROFILE.grip_force_max_n:
+            raise MotionRefused(f"gripper force must be in (0, {PROFILE.grip_force_max_n:g}] N per finger")
+        if not 0.005 <= speed <= 0.2:
+            raise MotionRefused("gripper speed must be 0.005..0.2 m/s")
+        set_panda_grip(self.env.model, force, speed)
+        last, still = self._opening(), 0
+        for _ in range(GRIP_SETTLE_TICKS):
             self.env.tick(grip_ctrl=ctrl)
-        return float(sum(self.env.data.qpos[self.env.grip_joints]))
+            now = self._opening()
+            # Two quiet ticks in a row: the fingers bounce ~1 mm off a hard face first.
+            still = still + 1 if abs(now - last) < GRIP_STILL_M else 0
+            if still >= 2:
+                break
+            last = now
+        return now
 
     def home(self):
         """Return to Panda's home TCP pose with an open gripper."""
@@ -328,7 +373,7 @@ class AgentSDK:
             file.write(f"\n# {doc}\n{source.rstrip()}\n")
 
     def namespace(self):
-        names = ("observe", "rgb", "depth", "cloud", "calibration", "objects", "segment", "show",
+        names = ("observe", "profile", "rgb", "depth", "cloud", "calibration", "objects", "segment", "show",
                  "preview", "check_collision", "move_to", "execute", "gripper", "home", "hold",
                  "done", "remember", "save_skill")
         return {name: getattr(self, name) for name in names}

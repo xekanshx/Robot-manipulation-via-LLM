@@ -16,9 +16,13 @@ const els = {
   chatLog: $("chat-log"), chatForm: $("chat-form"), chatInput: $("chat-input"), chatSend: $("chat-send"),
   uploadSection: $("upload-section"), uploadForm: $("upload-form"), uploadFile: $("upload-file"),
   uploadName: $("upload-name"), uploadSize: $("upload-size"), uploadMass: $("upload-mass"),
-  uploadSubmit: $("upload-submit"), uploadStatus: $("upload-status"), savedObjects: $("saved-objects"),
-  qaSection: $("qa-section"), qaOverall: $("qa-overall"), qaList: $("qa-list"), qaNote: $("qa-note"),
-  chatSection: $("chat-section"),
+  uploadSubmit: $("upload-submit"), uploadStatus: $("upload-status"), objectList: $("object-list"),
+  importToggle: $("import-toggle"), selectorHint: $("selector-hint"),
+  placementName: $("placement-name"), objectClose: $("object-close"),
+  panelCollapse: $("panel-collapse"), panelExpand: $("panel-expand"),
+  learnSkill: $("learn-skill"), startInference: $("start-inference"),
+  inferPanel: $("infer-panel"), inferClose: $("infer-close"), inferAgent: $("infer-agent"),
+  inferTitle: $("infer-title"), offlineToggle: $("offline-toggle"), offlineMode: $("offline-mode"), learnLog: $("learn-log"), skillList: $("skill-list"),
   placementEditor: $("placement-editor"), placeStatus: $("place-status"),
   placeDrop: $("place-drop"), placeReset: $("place-reset"),
   modeRotate: $("mode-rotate"), modeMove: $("mode-move"),
@@ -66,16 +70,50 @@ let initialPoses = null;
 let uploadedBody = null;
 let loadedSize = null;
 let placementBusy = false;
+let importBusy = false;
 let dropToken = 0;
 
+let canvasWidth = -1;
+let canvasHeight = -1;
 function resize() {
   const { clientWidth: w, clientHeight: h } = els.viewport;
+  if (w === canvasWidth && h === canvasHeight) return;
+  canvasWidth = w;
+  canvasHeight = h;
   renderer.setSize(w, h);
   camera.aspect = w / Math.max(h, 1);
   camera.updateProjectionMatrix();
+  renderer.render(scene, camera);
 }
 window.addEventListener("resize", resize);
+new ResizeObserver(resize).observe(els.viewport);
 resize();
+
+// ------------------------------------------------------ sidebar collapse
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+};
+function setPanelCollapsed(collapsed) {
+  // Make the destination focusable before handing focus off from the other button.
+  els.panelExpand.inert = !collapsed;
+  els.panelExpand.setAttribute("aria-hidden", String(!collapsed));
+  if (!collapsed) $("panel").inert = false;
+  document.body.classList.toggle("panel-collapsed", collapsed);
+  store.set("lpm.panelCollapsed", collapsed ? "1" : "");
+  (collapsed ? els.panelExpand : els.panelCollapse).focus({ preventScroll: true });
+  if (collapsed) $("panel").inert = true;
+}
+els.panelCollapse.addEventListener("click", () => setPanelCollapsed(true));
+els.panelExpand.addEventListener("click", () => setPanelCollapsed(false));
+if (store.get("lpm.panelCollapsed")) {
+  document.body.classList.add("panel-collapsed");
+  $("panel").inert = true;
+  els.panelExpand.inert = false;
+  els.panelExpand.setAttribute("aria-hidden", "false");
+}
+// Wait until the restored layout has painted before enabling transitions.
+requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add("sidebar-ready")));
 
 renderer.setAnimationLoop(() => {
   controls.update();
@@ -236,6 +274,7 @@ els.reset.addEventListener("click", resetView);
 function disposeRobot() {
   if (!robotRoot) return;
   transform.detach();
+  hideCtxMenu();
   uploadedBody = null;
   els.placementEditor.hidden = true;
   scene.remove(robotRoot);
@@ -271,31 +310,48 @@ function playFrames(frames, fps, finished = null) {
 function resetScene() {
   stopPlayback();
   if (currentBodies && initialPoses) applyPoses(currentBodies, initialPoses);
-  addChatMessage("system", "Scene reset.");
+  chainFrom = null;
+  selectedOrigin = null; // a selected body now sits at its loaded pose; restore that on deselect
+  addChatMessage("system", "Scene reset. The next command starts from the saved table.");
 }
 els.resetScene.addEventListener("click", resetScene);
 
 // ------------------------------------------------------------------ chat
-function addChatMessage(role, text) {
+// The right panel has two modes sharing one input: "infer" (Start
+// Inference) and "learn" (Learn new skill); each keeps its own log.
+let panelMode = "infer";
+const logFor = (mode) => (mode === "learn" ? els.learnLog : els.chatLog);
+
+function addChatMessage(role, text, mode = panelMode) {
+  const log = logFor(mode);
   const div = document.createElement("div");
   div.className = `msg ${role}`;
   div.textContent = text;
-  els.chatLog.appendChild(div);
-  els.chatLog.scrollTop = els.chatLog.scrollHeight;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
 }
 
-function setChatBusy(busy) {
+function setChatBusy(busy, label = "Running skill…") {
   els.chatInput.disabled = busy;
   els.chatSend.disabled = busy;
-  els.status.textContent = busy ? "Running skill…" : "Loaded";
+  els.status.textContent = busy ? label : "Loaded";
 }
 
+// On the Upload bench a command goes to the coding agent (a Claude Code
+// session watching the queue: llm_policy_maker/inference.py). Elsewhere it
+// is matched to a scripted skill, as before.
 els.chatForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const task = els.chatInput.value.trim();
   if (!task || !state.robot) return;
-  addChatMessage("user", task);
+  const mode = panelMode;
+  addChatMessage("user", task, mode);
   els.chatInput.value = "";
+  if (state.scene === "upload_bench") { sendInference(task, mode); return; }
+  if (mode === "learn") {
+    addChatMessage("assistant", "Skills are learned on the Upload bench scene; switch to it first.", mode);
+    return;
+  }
   setChatBusy(true);
   try {
     const res = await fetch("/api/run_task", {
@@ -318,6 +374,165 @@ els.chatForm.addEventListener("submit", async (e) => {
   }
 });
 
+// ------------------------------------------------------------ inference
+let activeCommand = null; // { id, seen } while a command is queued or running
+// The last finished command in this chat. The next command continues from
+// where it left the objects; Reset scene or any table reload clears it.
+let chainFrom = null;
+const INFER_POLL_MS = 1000;
+
+// Offline (Inference panel only): the server runs a saved skill itself, no agent.
+const isOffline = () => panelMode === "infer" && els.offlineMode.checked;
+els.offlineMode.checked = localStorage.getItem("lpm.offline") === "1";
+els.offlineMode.addEventListener("change", () => {
+  localStorage.setItem("lpm.offline", els.offlineMode.checked ? "1" : "0");
+  refreshWatcher();
+});
+
+async function sendInference(text, mode) {
+  const offline = mode === "infer" && els.offlineMode.checked;
+  setChatBusy(true, offline ? "Running offline…" : "Waiting for Claude Code…");
+  try {
+    const res = await fetch("/api/inference/commands", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, robot: state.robot, scene: state.scene,
+        mode: offline ? "offline" : mode, continue_from: chainFrom }),
+    });
+    const out = await res.json();
+    if (!res.ok) throw new Error(typeof out.detail === "string" ? out.detail : res.status);
+    activeCommand = { id: out.id, seen: 0, mode, offline };
+    showWatcher(out.watcher);
+    addChatMessage("system", offline ? "Running offline with the saved skills…" : out.watcher ? "Sent to Claude Code."
+      : "Queued. No Claude Code session is watching right now; ask Claude Code to start watching and it will pick this up.", mode);
+    pollCommand(out.id);
+  } catch (err) {
+    addChatMessage("assistant", `Couldn't send that: ${err.message}`, mode);
+    setChatBusy(false);
+  }
+}
+
+async function pollCommand(id) {
+  while (activeCommand?.id === id) {
+    let cmd;
+    try {
+      const res = await fetch(`/api/inference/commands/${id}`);
+      if (!res.ok) throw new Error(res.status);
+      cmd = await res.json();
+    } catch {
+      await sleep(INFER_POLL_MS * 3);
+      continue;
+    }
+    const mode = activeCommand.mode;
+    for (const m of cmd.messages.slice(activeCommand.seen)) addChatMessage(m.role, m.text, mode);
+    activeCommand.seen = cmd.messages.length;
+    showWatcher(cmd.watcher);
+    els.status.textContent = activeCommand.offline ? "Running offline…"
+      : cmd.status === "queued" ? "Waiting for Claude Code…" : "Claude Code is working…";
+    if (cmd.status === "done" || cmd.status === "failed") {
+      activeCommand = null;
+      setChatBusy(false);
+      if (cmd.saved_skill) loadSkills();
+      await playCommand(cmd, mode);
+      return;
+    }
+    await sleep(INFER_POLL_MS);
+  }
+}
+
+async function playCommand(cmd, mode) {
+  if (!cmd.result?.frames) return;
+  const res = await fetch(`/api/inference/commands/${cmd.id}/frames`);
+  if (!res.ok) return;
+  const rec = await res.json();
+  // Frames are per body index of the table as it was when the command was sent.
+  const sameTable = currentBodies && rec.bodies.length === currentBodies.length
+    && cmd.objects.length === bench.size && cmd.objects.every((o) => bench.has(o.iid));
+  if (!sameTable) {
+    addChatMessage("system", "The table changed since this command was sent, so the run can't be replayed here.", mode);
+    return;
+  }
+  chainFrom = cmd.id;
+  selectInstance(null);
+  addChatMessage("system", "Playing the run… The next command continues from here; Reset scene puts the table back.", mode);
+  playFrames(rec.frames, rec.fps);
+}
+
+function showWatcher(alive) {
+  els.inferAgent.hidden = state.scene !== "upload_bench" || isOffline();
+  els.inferAgent.textContent = alive ? "Claude Code: watching" : "Claude Code: not watching";
+  els.inferAgent.classList.toggle("live", !!alive);
+}
+
+async function refreshWatcher() {
+  if (els.inferPanel.hidden || state.scene !== "upload_bench" || activeCommand) return;
+  if (isOffline()) { showWatcher(false); return; }
+  try {
+    const res = await fetch("/api/inference/watcher");
+    if (res.ok) showWatcher((await res.json()).alive);
+  } catch { /* server restarting */ }
+}
+setInterval(refreshWatcher, 3000);
+
+async function loadSkills() {
+  try {
+    const res = await fetch("/api/skills");
+    if (!res.ok) return;
+    const skills = await res.json();
+    const head = document.createElement("div");
+    head.className = "skills-head";
+    head.textContent = "Saved skills";
+    const items = skills.map((s) => {
+      const div = document.createElement("div");
+      div.className = "skill";
+      const code = document.createElement("code");
+      code.textContent = s.call;
+      const meta = document.createElement("div");
+      meta.className = "skill-meta";
+      meta.textContent = `${s.doc} · verified ${s.passed}/${s.trials}`;
+      div.append(code, meta);
+      return div;
+    });
+    if (!items.length) {
+      const empty = document.createElement("div");
+      empty.className = "skills-empty";
+      empty.textContent = "None yet. Describe a skill below, e.g. \"pick up the cube\".";
+      items.push(empty);
+    }
+    els.skillList.replaceChildren(head, ...items);
+  } catch { /* server restarting */ }
+}
+
+// Learn new skill and Start Inference open the same right panel in their
+// own mode; clicking the active one again closes it.
+function setPanel(mode) {
+  const open = mode !== null;
+  els.inferPanel.hidden = !open;  // CSS slides it shut instead of display:none
+  els.inferPanel.inert = !open;
+  els.startInference.setAttribute("aria-expanded", String(mode === "infer"));
+  els.learnSkill.setAttribute("aria-expanded", String(mode === "learn"));
+  if (!open) return;
+  panelMode = mode;
+  const learn = mode === "learn";
+  els.inferTitle.textContent = learn ? "Learn new skill" : "Inference";
+  els.inferPanel.setAttribute("aria-label", learn ? "Learn new skill" : "Inference");
+  els.chatLog.hidden = learn;
+  els.learnLog.hidden = !learn;
+  els.skillList.hidden = !learn;
+  els.offlineToggle.hidden = learn;
+  els.chatInput.placeholder = learn ? "Describe the skill to learn.." : "Type command..";
+  if (learn) loadSkills();
+  refreshWatcher();
+  els.chatInput.focus({ preventScroll: true });
+}
+const panelOpen = (mode) => !els.inferPanel.hidden && panelMode === mode;
+els.startInference.addEventListener("click", () => setPanel(panelOpen("infer") ? null : "infer"));
+els.learnSkill.addEventListener("click", () => setPanel(panelOpen("learn") ? null : "learn"));
+els.inferClose.addEventListener("click", () => {
+  const opener = panelMode === "learn" ? els.learnSkill : els.startInference;
+  setPanel(null);
+  opener.focus();
+});
+
 // ---------------------------------------------------------------- UI
 function showInfo(robot) {
   const i = robot.info;
@@ -337,8 +552,12 @@ function fillList(ul, countEl, names) {
   countEl.textContent = names.length;
 }
 
-const state = { scene: "empty", robot: null, object: null };
+const state = { scene: "empty", robot: null, selected: null }; // selected = bench instance id
 const objectMeta = new Map();
+// Bench instances in the loaded scene: iid -> {iid, object_id, name, body
+// (MuJoCo body index), placement, settled}. Copies of one object are separate.
+const bench = new Map();
+const selectedEntry = () => (state.selected ? bench.get(state.selected) : null);
 
 function placementValues() {
   const p = {};
@@ -350,7 +569,7 @@ function placementValues() {
 }
 
 function autoMass() {
-  const meta = objectMeta.get(state.object);
+  const meta = objectMeta.get(selectedEntry()?.object_id);
   if (!meta) return;
   const mass = meta.mass_g * (Number(placeFields.size.value) / meta.longest_mm) ** 3;
   els.placeAutoMass.value = mass.toFixed(3);
@@ -408,42 +627,183 @@ transform.addEventListener("objectChange", () => {
 });
 
 const pickRay = new THREE.Raycaster();
-renderer.domElement.addEventListener("pointerdown", (event) => {
-  if (!uploadedBody || placementBusy) return;
+// The bench instance under the cursor, or null.
+function pickInstance(event) {
+  if (!currentBodies || !bench.size) return null;
   const rect = renderer.domElement.getBoundingClientRect();
   pickRay.setFromCamera(new THREE.Vector2(
     (event.clientX - rect.left) / rect.width * 2 - 1,
     -(event.clientY - rect.top) / rect.height * 2 + 1), camera);
-  if (pickRay.intersectObject(uploadedBody, true).length) transform.attach(uploadedBody);
+  let best = null;
+  for (const entry of bench.values()) {
+    const hit = pickRay.intersectObject(currentBodies[entry.body], true)[0];
+    if (hit && (!best || hit.distance < best.distance)) best = { entry, distance: hit.distance };
+  }
+  return best?.entry ?? null;
+}
+
+// Where the selected body was shown when it was selected. After a command's
+// replay that is where the robot left it, not the loaded pose.
+let selectedOrigin = null; // { iid, position, quaternion, scale }
+
+// Put a body back where it was before selection (undo an unsaved preview).
+function restoreBody(entry) {
+  const group = currentBodies?.[entry.body];
+  if (!group) return;
+  if (selectedOrigin?.iid === entry.iid) {
+    group.position.copy(selectedOrigin.position);
+    group.quaternion.copy(selectedOrigin.quaternion);
+    group.scale.copy(selectedOrigin.scale);
+    return;
+  }
+  if (!initialPoses) return;
+  group.scale.setScalar(1);
+  const p = initialPoses[entry.body];
+  group.position.set(p[0], p[1], p[2]);
+  setQuat(group, p.slice(3));
+}
+
+els.objectClose.addEventListener("click", () => { if (!placementBusy) selectInstance(null); });
+
+function selectInstance(iid) {
+  const previous = selectedEntry();
+  if (previous && previous.iid !== iid) { restoreBody(previous); selectedOrigin = null; }
+  state.selected = iid;
+  const entry = selectedEntry();
+  uploadedBody = entry ? currentBodies[entry.body] : null;
+  // Re-capture on a new selection or after a reload rebuilt the body.
+  if (uploadedBody && (selectedOrigin?.iid !== iid || selectedOrigin.group !== uploadedBody)) {
+    selectedOrigin = { iid, group: uploadedBody, position: uploadedBody.position.clone(),
+                       quaternion: uploadedBody.quaternion.clone(), scale: uploadedBody.scale.clone() };
+  }
+  transform.detach();
+  els.placementEditor.hidden = !entry;
+  syncBenchHint();
+  if (!entry) return;
+  // Bench meshes are compiled at the placement's size, so preview scale is relative to it.
+  loadedSize = entry.placement.size_mm;
+  const p = entry.placement;
+  for (const [key, value] of [["roll", p.roll_deg], ["pitch", p.pitch_deg], ["yaw", p.yaw_deg],
+                               ["x", p.x_mm], ["y", p.y_mm], ["size", p.size_mm]]) {
+    placeFields[key].value = value;
+  }
+  els.placeMassOverride.checked = p.mass_g !== null;
+  autoMass();
+  if (p.mass_g !== null) els.placeMass.value = p.mass_g;
+  els.placementName.textContent = entry.name;
+  els.placeStatus.textContent = "";
+  transform.attach(uploadedBody);
+}
+
+let rightDown = null;
+let leftDown = null;
+renderer.domElement.addEventListener("pointerdown", (event) => {
+  if (event.button === 2) rightDown = { x: event.clientX, y: event.clientY };
+  // transform.axis is set while the cursor is over a gizmo handle.
+  if (event.button !== 0 || placementBusy || transform.axis) return;
+  const entry = pickInstance(event);
+  if (entry) {
+    leftDown = null;
+    if (entry.iid !== state.selected) selectInstance(entry.iid);
+  } else {
+    leftDown = { x: event.clientX, y: event.clientY };
+  }
+});
+// A still left-click on empty space (not an orbit drag) deselects.
+renderer.domElement.addEventListener("pointerup", (event) => {
+  if (event.button !== 0 || !leftDown) return;
+  const still = Math.hypot(event.clientX - leftDown.x, event.clientY - leftDown.y) <= 5;
+  leftDown = null;
+  if (still && state.selected && !placementBusy) selectInstance(null);
 });
 
+// ---------------------------------------------- right-click: remove object
+const ctxMenu = document.createElement("div");
+ctxMenu.id = "ctx-menu";
+ctxMenu.setAttribute("role", "menu");
+ctxMenu.hidden = true;
+document.body.appendChild(ctxMenu);
+const hideCtxMenu = () => { ctxMenu.hidden = true; };
+
+renderer.domElement.addEventListener("contextmenu", (event) => {
+  event.preventDefault();
+  // A right-drag pans the camera; only a still right-click opens the menu.
+  const moved = rightDown && Math.hypot(event.clientX - rightDown.x, event.clientY - rightDown.y) > 5;
+  rightDown = null;
+  if (moved || placementBusy) return;
+  const entry = pickInstance(event);
+  if (!entry) { hideCtxMenu(); return; }
+  const item = document.createElement("button");
+  item.type = "button";
+  item.setAttribute("role", "menuitem");
+  item.textContent = `Remove ${entry.name}`;
+  item.addEventListener("click", () => { hideCtxMenu(); removeInstance(entry); });
+  ctxMenu.replaceChildren(item);
+  ctxMenu.hidden = false;
+  const { innerWidth: w, innerHeight: h } = window;
+  const box = ctxMenu.getBoundingClientRect();
+  ctxMenu.style.left = `${Math.min(event.clientX, w - box.width - 4)}px`;
+  ctxMenu.style.top = `${Math.min(event.clientY, h - box.height - 4)}px`;
+  item.focus();
+});
+document.addEventListener("pointerdown", (e) => { if (!ctxMenu.contains(e.target)) hideCtxMenu(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideCtxMenu(); });
+renderer.domElement.addEventListener("wheel", hideCtxMenu, { passive: true });
+
+async function removeInstance(entry) {
+  const res = await fetch(`/api/bench/instances/${entry.iid}`, { method: "DELETE" });
+  if (!res.ok) { els.uploadStatus.textContent = `Couldn't remove ${entry.name}: ${res.status}`; return; }
+  if (state.selected === entry.iid) state.selected = null;
+  await load();
+}
+
+async function addInstance(objectId) {
+  const res = await fetch("/api/bench/instances", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ object_id: objectId }),
+  });
+  const out = await res.json();
+  if (!res.ok) throw new Error(typeof out.detail === "string" ? out.detail : res.status);
+  state.selected = out.iid;
+  await load();
+}
+
+function syncBenchHint() {
+  const n = bench.size;
+  ddOf(els.objectList).querySelector(".dd-value").textContent =
+    n ? `${n} on table` : "Table is empty";
+}
+
 els.placeDrop.addEventListener("click", async () => {
-  if (!state.object || !uploadedBody || placementBusy) return;
+  const entry = selectedEntry();
+  if (!entry || !uploadedBody || placementBusy) return;
   const placement = placementValues();
   if (Object.values(placement).some((v) => v !== null && !Number.isFinite(v))) {
     els.placeStatus.textContent = "Enter finite placement values."; return;
   }
   placementBusy = true;
   const token = ++dropToken;
-  const objectId = state.object;
   els.placeDrop.disabled = true;
   transform.detach();
-  els.placeStatus.textContent = "Running gravity settle…";
+  els.placeStatus.textContent = bench.size > 1 ? "Settling all objects…" : "Running gravity settle…";
   try {
-    const res = await fetch(`/api/objects/${objectId}/drop`, {
+    const res = await fetch(`/api/bench/instances/${entry.iid}/drop`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ scene: state.scene, robot: state.robot, placement }),
+      body: JSON.stringify({ robot: state.robot, placement }),
     });
     const out = await res.json();
     if (token !== dropToken) return;
     if (!res.ok) throw new Error(JSON.stringify(out.detail));
     const report = out.settle_report;
-    els.placeStatus.textContent = `${out.status} · ${report.sim_seconds.toFixed(2)} s · robot touched: ${report.robot_touched ? "yes" : "no"}${report.contacting_geoms.length ? ` · ${report.contacting_geoms.join(", ")}` : ""}`;
+    const fell = (report.fell_off_table || []).map((iid) => bench.get(iid)?.name ?? iid);
+    // Plausibility warnings (llm_policy_maker/sanity.py): density, payload, reach.
+    const warn = (out.warnings || []).map((w) => ` · ⚠ ${w}`).join("");
+    els.placeStatus.textContent = `${out.status} · ${report.sim_seconds.toFixed(2)} s · robot touched: ${report.robot_touched ? "yes" : "no"}${report.contacting_geoms.length ? ` · ${report.contacting_geoms.join(", ")}` : ""}${fell.length ? ` · fell: ${fell.join(", ")}` : ""}${warn}`;
     playFrames(out.frames, out.fps, async () => {
       if (out.status === "settled") {
         // Reload the compiled visual scale and saved free-joint pose.
         await load();
-        els.placeStatus.textContent = `settled · ${report.sim_seconds.toFixed(2)} s · robot touched: ${report.robot_touched ? "yes" : "no"}`;
+        els.placeStatus.textContent = `settled · ${report.sim_seconds.toFixed(2)} s · robot touched: ${report.robot_touched ? "yes" : "no"}${warn}`;
       } else {
         transform.attach(uploadedBody);
       }
@@ -459,48 +819,32 @@ els.placeDrop.addEventListener("click", async () => {
 });
 
 els.placeReset.addEventListener("click", async () => {
-  if (!state.object || placementBusy) return;
-  const res = await fetch(`/api/objects/${state.object}/placement`, { method: "DELETE" });
+  if (!state.selected || placementBusy) return;
+  const res = await fetch(`/api/bench/instances/${state.selected}/reset`, { method: "POST" });
   if (!res.ok) { els.placeStatus.textContent = `Reset failed: ${res.status}`; return; }
   await load();
   els.placeStatus.textContent = "Reset to upright.";
 });
-
-function showQa(meta) {
-  els.qaSection.hidden = !meta;
-  if (!meta) return;
-  els.qaOverall.textContent = `Overall: ${meta.qa.status.toUpperCase()} · ${meta.piece_count} collision piece(s)`;
-  els.qaOverall.className = `qa-${meta.qa.status}`;
-  els.qaList.replaceChildren();
-  for (const key of ["load", "decomposition", "geometry", "cavity", "physics", "interaction"]) {
-    const item = document.createElement("li");
-    const result = meta.qa.categories[key];
-    item.className = `qa-${result.status}`;
-    item.textContent = `${key}: ${result.status.toUpperCase()} — ${result.detail}`;
-    els.qaList.appendChild(item);
-  }
-  els.qaNote.textContent = (meta.qa.notes || []).join(" ");
-}
 
 async function refreshObjects() {
   const res = await fetch("/api/objects");
   if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
   const objects = await res.json();
   objectMeta.clear();
-  els.savedObjects.replaceChildren(new Option("Clean table", ""));
-  for (const meta of objects) {
-    objectMeta.set(meta.id, meta);
-    els.savedObjects.add(new Option(meta.name, meta.id));
-  }
-  if (state.object && !objectMeta.has(state.object)) state.object = null;
-  els.savedObjects.value = state.object || "";
-  showQa(state.object ? objectMeta.get(state.object) : null);
+  for (const meta of objects) objectMeta.set(meta.id, meta);
+  // Picking an object adds a copy to the table; failed uploads can't be placed.
+  fillDropdown(els.objectList, objects.filter((m) => m.placeable).map((m) => ({ id: m.id, label: m.name })),
+    "object", async (id) => {
+      try { await addInstance(id); } catch (err) { els.uploadStatus.textContent = `Couldn't add object: ${err.message}`; }
+    });
+  syncBenchHint();
 }
 
-els.savedObjects.addEventListener("change", () => {
-  state.object = els.savedObjects.value || null;
-  showQa(state.object ? objectMeta.get(state.object) : null);
-  load();
+els.importToggle.addEventListener("click", () => {
+  const open = els.uploadForm.hidden;
+  closeDropdowns();
+  els.uploadForm.hidden = !open;
+  els.importToggle.setAttribute("aria-expanded", String(open));
 });
 
 els.uploadForm.addEventListener("submit", async (e) => {
@@ -511,30 +855,115 @@ els.uploadForm.addEventListener("submit", async (e) => {
   body.append("longest_dimension_mm", els.uploadSize.value);
   body.append("mass_g", els.uploadMass.value);
   els.uploadSubmit.disabled = true;
-  els.uploadStatus.textContent = "Generating collision pieces and checking QA…";
+  importBusy = true;
+  els.importToggle.disabled = true;
+  els.uploadForm.hidden = true;
+  els.importToggle.setAttribute("aria-expanded", "false");
   try {
-    const res = await fetch("/api/upload", { method: "POST", body });
-    const result = await res.json();
-    if (!res.ok) throw new Error(typeof result.detail === "string" ? result.detail : JSON.stringify(result.detail));
+    const result = await runUploadJob(body);
     await refreshObjects();
-    state.object = result.object_id;
-    els.savedObjects.value = state.object;
-    showQa(objectMeta.get(state.object));
-    els.uploadStatus.textContent = !result.placeable ? "Load or decomposition failed; object was not placed."
-      : result.cache_hit ? "Reused saved object." : "Upload checked.";
-    load();
+    els.uploadForm.reset();
+    showUploadDone(!result.placeable ? "Load or decomposition failed; object was not placed."
+      : result.cache_hit ? "Already imported — added another copy to the table." : "Imported and added to the table.", result.placeable);
+    if (result.placeable) await addInstance(result.object_id);
   } catch (err) {
-    els.uploadStatus.textContent = `Upload failed: ${err.message}`;
+    showUploadDone(`Import failed: ${err.message}`, false);
+    els.uploadForm.hidden = false; // keep the entered values for a retry
+    els.importToggle.setAttribute("aria-expanded", "true");
   } finally {
     els.uploadSubmit.disabled = false;
+    importBusy = false;
+    els.importToggle.disabled = state.scene !== "upload_bench";
   }
 });
-const store = {
-  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
-  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
-};
+
+// ------------------------------------------------------- import progress
+// Bytes go up with XHR (fetch has no upload progress), then the server runs
+// the pipeline as a background job that this polls for its current stage.
+const IMPORT_STEPS = [
+  ["upload", "Uploading file"],
+  ["load", "Reading mesh"],
+  ["decomposition", "Building collision shape"],
+  ["geometry", "Checking fit"],
+  ["checks", "Physics checks"],
+];
+const STAGE_STEP = { queued: "load", load: "load", decomposition: "decomposition",
+                     geometry: "geometry", cavity: "checks", physics: "checks", interaction: "checks" };
+
+function renderImportProgress(step, detail, fraction = null) {
+  const idx = IMPORT_STEPS.findIndex(([k]) => k === step);
+  const wrap = document.createElement("div");
+  wrap.className = "import-progress";
+  const bar = document.createElement("div");
+  bar.className = `import-bar${fraction === null ? " indeterminate" : ""}`;
+  const fill = document.createElement("span");
+  if (fraction !== null) fill.style.width = `${Math.round(fraction * 100)}%`;
+  bar.appendChild(fill);
+  const list = document.createElement("ol");
+  IMPORT_STEPS.forEach(([, label], i) => {
+    const li = document.createElement("li");
+    li.className = i < idx ? "done" : i === idx ? "active" : "";
+    li.textContent = label;
+    if (i === idx && detail) {
+      const d = document.createElement("span");
+      d.className = "step-detail";
+      d.textContent = detail;
+      li.appendChild(d);
+    }
+    list.appendChild(li);
+  });
+  wrap.append(bar, list);
+  els.uploadStatus.replaceChildren(wrap);
+}
+
+function showUploadDone(text, ok) {
+  const p = document.createElement("p");
+  p.className = ok ? "import-ok" : "import-fail";
+  p.textContent = text;
+  els.uploadStatus.replaceChildren(p);
+}
+
+function postWithProgress(url, body, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url);
+    xhr.responseType = "json";
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    xhr.onload = () => {
+      const out = xhr.response || {};
+      if (xhr.status >= 200 && xhr.status < 300) resolve(out);
+      else reject(new Error(typeof out.detail === "string" ? out.detail : `${xhr.status} ${JSON.stringify(out.detail ?? "")}`));
+    };
+    xhr.onerror = () => reject(new Error("network error"));
+    xhr.send(body);
+  });
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function runUploadJob(body) {
+  renderImportProgress("upload", "0%", 0);
+  const { job_id } = await postWithProgress("/api/upload_jobs", body,
+    (f) => renderImportProgress("upload", `${Math.round(f * 100)}%`, f));
+  for (;;) {
+    const res = await fetch(`/api/upload_jobs/${job_id}`);
+    if (!res.ok) throw new Error(`lost track of the import (${res.status})`);
+    const job = await res.json();
+    if (job.done) {
+      if (job.error) throw new Error(job.error);
+      return job.result;
+    }
+    const step = STAGE_STEP[job.stage] || "load";
+    const detail = step === "decomposition"
+      ? `${Math.round(job.stage_elapsed_s)} s · complex meshes can take a few minutes`
+      : `${Math.round(job.stage_elapsed_s)} s`;
+    renderImportProgress(step, detail);
+    await sleep(700);
+  }
+}
 
 let loadToken = 0;
+let lastLoadKey = null; // scene|robot of the last load; same pair -> keep the camera
 async function load() {
   ++dropToken;
   placementBusy = false;
@@ -550,49 +979,41 @@ async function load() {
   els.overlay.hidden = false;
   try {
     const q = new URLSearchParams({ scene: state.scene, robot: state.robot });
-    if (state.scene === "upload_bench" && state.object && objectMeta.get(state.object)?.placeable) {
-      q.set("object", state.object);
-    }
+    if (state.scene === "upload_bench") q.set("bench_layout", "true");
     const res = await fetch(`/api/load?${q}`);
     if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
     const loaded = await res.json();
     if (token !== loadToken) return; // a newer selection superseded this one
     stopPlayback();
+    chainFrom = null; // the view shows the saved table again
+    const keepView = robotRoot && lastLoadKey === `${state.scene}|${state.robot}`;
     disposeRobot();
     const built = buildRobot(loaded.scene);
     robotRoot = built.root;
     currentBodies = built.bodies;
     initialPoses = loaded.scene.poses;
-    if (loaded.object_body !== null) {
-      const placementResponse = await fetch(`/api/objects/${loaded.object_id}/placement`);
-      if (!placementResponse.ok) throw new Error(`placement ${placementResponse.status}`);
-      const saved = await placementResponse.json();
-      if (token !== loadToken) return;
-      uploadedBody = currentBodies[loaded.object_body];
-      loadedSize = saved.settled ? saved.placement.size_mm : objectMeta.get(loaded.object_id).longest_mm;
-      const p = saved.placement;
-      for (const [key, value] of [["roll", p.roll_deg], ["pitch", p.pitch_deg], ["yaw", p.yaw_deg],
-                                   ["x", p.x_mm], ["y", p.y_mm], ["size", p.size_mm]]) {
-        placeFields[key].value = value;
-      }
-      els.placeMassOverride.checked = p.mass_g !== null;
-      autoMass();
-      if (p.mass_g !== null) els.placeMass.value = p.mass_g;
-      els.placementEditor.hidden = false;
-      transform.attach(uploadedBody);
-      els.placeStatus.textContent = saved.status === "settled" ? "Saved settled pose loaded." : "Upright default loaded.";
-    }
+    bench.clear();
+    for (const entry of loaded.bench || []) bench.set(entry.iid, entry);
+    if (!bench.has(state.selected)) state.selected = null;
+    selectInstance(state.selected);
     scene.add(robotRoot);
-    frameRobot(robotRoot);
+    if (keepView) {
+      robotRoot.updateMatrixWorld(true);
+    } else {
+      frameRobot(robotRoot);
+    }
+    lastLoadKey = `${state.scene}|${state.robot}`;
     showInfo(loaded);
     els.overlay.hidden = true;
     els.sceneLabel.textContent = loaded.label;
     els.sceneLabel.hidden = false;
     els.reset.disabled = false;
     els.resetScene.disabled = false;
-    els.status.textContent = "Loaded";
-    els.chatLog.replaceChildren();
-    addChatMessage("system", `Loaded ${loaded.label}.`);
+    els.status.textContent = activeCommand ? els.status.textContent : "Loaded";
+    if (!keepView) {
+      els.chatLog.replaceChildren();
+      addChatMessage("system", `Loaded ${loaded.label}.`);
+    }
   } catch (err) {
     if (token !== loadToken) return;
     els.overlay.textContent = `Couldn't load: ${err.message}`;
@@ -600,33 +1021,134 @@ async function load() {
   }
 }
 
-function makePicker(container, items, key) {
+// ------------------------------------------------------------ dropdowns
+// Robot / Scene / Object selectors: a trigger button that opens a listbox
+// of options. The trigger's second line shows the current choice.
+const ddOf = (menu) => menu.closest(".dd");
+
+function closeDropdowns(except = null) {
+  for (const dd of document.querySelectorAll(".dd")) {
+    if (dd === except) continue;
+    dd.querySelector(".dd-menu").hidden = true;
+    dd.querySelector(".dd-trigger").setAttribute("aria-expanded", "false");
+  }
+}
+
+// onPick, if given, makes the dropdown an action list (Object: add a copy)
+// rather than a single-choice selector.
+function fillDropdown(menu, items, key, onPick = null) {
+  menu.replaceChildren();
+  if (key === "object" && items.length) menu.appendChild(makeSearch(menu));
   for (const item of items) {
     const b = document.createElement("button");
-    b.className = "robot";
+    b.className = "dd-option";
     b.type = "button";
-    b.setAttribute("role", "radio");
+    b.setAttribute("role", "option");
     b.dataset.id = item.id;
-    b.innerHTML = `<span class="name"></span><span class="desc"></span>`;
+    b.innerHTML = `<span class="name"></span>`;
     b.querySelector(".name").textContent = item.label;
-    b.querySelector(".desc").textContent = item.description;
-    b.addEventListener("click", () => select(container, key, item.id));
-    container.appendChild(b);
+    b.addEventListener("click", () => {
+      closeDropdowns();
+      if (onPick) onPick(item.id); else select(menu, key, item.id || null);
+    });
+    menu.appendChild(b);
   }
-  markSelected(container, state[key]);
+  if (!items.length) {
+    const empty = document.createElement("p");
+    empty.className = "dd-empty";
+    empty.textContent = "No objects yet. Import one below.";
+    menu.appendChild(empty);
+  }
+  if (!onPick) syncDropdown(menu, key);
 }
 
-function markSelected(container, id) {
-  for (const b of container.children) b.setAttribute("aria-checked", String(b.dataset.id === id));
+// Type-to-filter box for long lists. Enter picks the first match.
+function makeSearch(menu) {
+  const input = document.createElement("input");
+  input.type = "search";
+  input.className = "dd-search";
+  input.placeholder = "Search objects…";
+  input.setAttribute("aria-label", "Search objects");
+  input.autocomplete = "off";
+  const none = document.createElement("p");
+  none.className = "dd-empty";
+  none.textContent = "No matches.";
+  none.hidden = true;
+  input.addEventListener("input", () => {
+    const q = input.value.trim().toLowerCase();
+    let shown = 0;
+    for (const b of menu.querySelectorAll(".dd-option")) {
+      b.hidden = !!q && !b.textContent.toLowerCase().includes(q);
+      if (!b.hidden) shown++;
+    }
+    none.hidden = shown > 0;
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      menu.querySelector(".dd-option:not([hidden])")?.click();
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      menu.querySelector(".dd-option:not([hidden])")?.focus();
+    }
+  });
+  queueMicrotask(() => menu.appendChild(none));
+  return input;
 }
 
-function select(container, key, id) {
+function syncDropdown(menu, key) {
+  const id = state[key] ?? "";
+  let label = "";
+  for (const b of menu.children) {
+    const on = b.dataset.id === id;
+    b.setAttribute("aria-selected", String(on));
+    if (on) label = b.querySelector(".name").textContent;
+  }
+  ddOf(menu).querySelector(".dd-value").textContent = label || "None selected";
+}
+
+for (const dd of document.querySelectorAll(".dd")) {
+  const trigger = dd.querySelector(".dd-trigger");
+  trigger.addEventListener("click", () => {
+    const menu = dd.querySelector(".dd-menu");
+    const open = menu.hidden;
+    closeDropdowns(dd);
+    menu.hidden = !open;
+    trigger.setAttribute("aria-expanded", String(open));
+    const search = menu.querySelector(".dd-search");
+    if (open && search) {
+      search.value = "";
+      search.dispatchEvent(new Event("input"));
+      search.focus();
+    }
+  });
+}
+document.addEventListener("click", (e) => { if (!e.target.closest(".dd")) closeDropdowns(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDropdowns(); });
+
+// Objects only load on the Upload bench scene, so the object selector and
+// import are disabled elsewhere.
+function syncSceneUi() {
+  const onBench = state.scene === "upload_bench";
+  els.uploadSection.hidden = !onBench;
+  els.inferAgent.hidden = !onBench;
+  ddOf(els.objectList).querySelector(".dd-trigger").disabled = !onBench;
+  els.importToggle.disabled = !onBench || importBusy;
+  els.selectorHint.hidden = onBench;
+  syncBenchHint();
+  if (!onBench) {
+    closeDropdowns();
+    els.uploadForm.hidden = true;
+    els.importToggle.setAttribute("aria-expanded", "false");
+  }
+}
+
+function select(menu, key, id) {
   state[key] = id;
   store.set(`lpm.${key}`, id);
-  markSelected(container, id);
-  els.uploadSection.hidden = state.scene !== "upload_bench";
-  els.chatSection.hidden = state.scene === "upload_bench";
-  els.qaSection.hidden = state.scene !== "upload_bench" || !state.object;
+  syncDropdown(menu, key);
+  if (key === "scene") { bench.clear(); state.selected = null; }
+  syncSceneUi();
   load();
 }
 
@@ -645,12 +1167,10 @@ async function init() {
   const savedRobot = store.get("lpm.robot");
   if (scenes.some((s) => s.id === savedScene)) state.scene = savedScene;
   if (robots.some((r) => r.id === savedRobot)) state.robot = savedRobot;
-  makePicker(els.sceneList, scenes, "scene");
-  makePicker(els.list, robots, "robot");
-  els.uploadSection.hidden = state.scene !== "upload_bench";
-  els.chatSection.hidden = state.scene === "upload_bench";
+  fillDropdown(els.sceneList, scenes, "scene");
+  fillDropdown(els.list, robots, "robot");
   try { await refreshObjects(); } catch (err) { els.uploadStatus.textContent = `Couldn't list objects: ${err.message}`; }
-  els.qaSection.hidden = state.scene !== "upload_bench" || !state.object;
+  syncSceneUi();
   load();
 }
 

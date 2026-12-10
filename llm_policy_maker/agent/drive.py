@@ -55,8 +55,9 @@ def _build(session, data, *, recorder=None):
         if recorder is not None:
             recorder.hook(env, state, action)
 
-    task = make_task(data["task"], data["variant"])
-    env = AgentEnv(data["object_id"], resolution=tuple(settings["resolution"]),
+    task = make_task(data["task"], data["variant"], data.get("instruction"), data.get("receiver_iid"))
+    env = AgentEnv(data.get("object_id"), bench=data.get("bench"), target_iid=data.get("target_iid"),
+                   resolution=tuple(settings["resolution"]),
                    video_resolution=tuple(settings["video_resolution"]),
                    max_sim_seconds=settings["max_sim_seconds"], recorder_hook=hook,
                    target_xy=task.params.get("target_xy"))
@@ -85,15 +86,26 @@ def _replay(session, data, *, recorder=None):
 
 def start_session(object_id, session, *, task_id="lift", variant="default",
                   max_sim_seconds=30, resolution=(640, 480), video_resolution=(256, 256),
-                  memory_dir="agent_memory"):
+                  memory_dir="agent_memory", bench=None, target_iid=None, instruction=None,
+                  receiver_iid=None):
+    """object_id=None with `bench` (upload-bench instances) runs on the saved
+    table; `instruction` replaces the canned task wording (task "free" has no
+    checker; "lift"/"place_at"/"place_on" need `target_iid` on the bench,
+    "place_on" also `receiver_iid`)."""
     session = Path(session)
     if (session / "session.json").exists():
         raise FileExistsError(f"session already exists: {session}")
-    task = make_task(task_id, variant)
+    if bench is not None and task_id != "free" and not target_iid:
+        raise ValueError(f"task '{task_id}' on the bench needs target_iid")
+    task = make_task(task_id, variant, instruction, receiver_iid)
     memory = Path(memory_dir)
     notes = (memory / "notes.md").read_text(encoding="utf-8") if (memory / "notes.md").exists() else ""
     library = (memory / "library.py").read_text(encoding="utf-8") if (memory / "library.py").exists() else ""
-    data = {"object_id": object_id, "task": task_id, "variant": variant,
+    from llm_policy_maker.learned_skills import library_source
+    library = library + "\n" + library_source()  # verified learned skills, callable by name
+    data = {"object_id": object_id, "task": task_id, "variant": task.variant,
+            "bench": bench, "target_iid": target_iid, "instruction": instruction,
+            "receiver_iid": receiver_iid,
             "settings": {"max_sim_seconds": max_sim_seconds, "resolution": list(resolution),
                          "video_resolution": list(video_resolution), "memory_dir": str(memory.resolve())},
             "system_prompt": system_prompt(task, max_sim_seconds, notes),
@@ -105,7 +117,8 @@ def start_session(object_id, session, *, task_id="lift", variant="default",
         data["initial_images"] = _save_images(sdk.images, session / "initial")
         _write_json(session / "session.json", data)
         return {"system_prompt": data["system_prompt"], "instruction": task.instruction,
-                "observation": observation, "images": data["initial_images"]}
+                "observation": observation, "images": data["initial_images"],
+                "scene_settle": env.settle_report}
     finally:
         env.close()
 

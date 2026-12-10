@@ -142,9 +142,9 @@ points, colors = cloud(["cam_left", "cam_right"])
 assert len(points) > 0
 x, y, z = box["centroid"]
 q = observe()["tcp"]["quat"]
-execute([{"t":5.0,"pos":[x,y,z+.067],"quat":q,"allow_object_contact":True}])
+execute([{"t":5.0,"pos":[x,y,z+.004],"quat":q,"allow_object_contact":True}])
 gripper("close")
-execute([{"t":3.0,"pos":[x,y,z+.217],"quat":q,"allow_object_contact":True}])
+execute([{"t":3.0,"pos":[x,y,z+.154],"quat":q,"allow_object_contact":True}])
 hold(1.2)
 done(True,"object lifted")
 '''

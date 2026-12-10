@@ -1,0 +1,1199 @@
+{
+  "pick_up": {
+    "doc": "Top-down grasp of an object whose narrowest footprint side fits the gripper (reads profile()), lift and hold; returns grasp offset and height",
+    "call": "pick_up('agent_box')",
+    "task": "lift",
+    "verification": {
+      "task": "lift",
+      "trials": 10,
+      "passed": 10,
+      "pass_rate": 1.0,
+      "seed": 0,
+      "runs": [
+        {
+          "dx_m": 0,
+          "dy_m": 0,
+          "yaw_deg": 0,
+          "success": true,
+          "reason": "lift held in gripper",
+          "metrics": {
+            "rise_m": 0.1498,
+            "contact_lift_s": 2.9
+          },
+          "error": null,
+          "sim_s": 11.1
+        },
+        {
+          "dx_m": 0.0551,
+          "dy_m": 0.0413,
+          "yaw_deg": -14.3,
+          "success": true,
+          "reason": "lift held in gripper",
+          "metrics": {
+            "rise_m": 0.1498,
+            "contact_lift_s": 2.9
+          },
+          "error": null,
+          "sim_s": 11.1
+        },
+        {
+          "dx_m": -0.0386,
+          "dy_m": 0.0018,
+          "yaw_deg": -17.1,
+          "success": true,
+          "reason": "lift held in gripper",
+          "metrics": {
+            "rise_m": 0.1501,
+            "contact_lift_s": 2.9
+          },
+          "error": null,
+          "sim_s": 11.1
+        },
+        {
+          "dx_m": 0.0454,
+          "dy_m": -0.0315,
+          "yaw_deg": -4.2,
+          "success": true,
+          "reason": "lift held in gripper",
+          "metrics": {
+            "rise_m": 0.1498,
+            "contact_lift_s": 2.9
+          },
+          "error": null,
+          "sim_s": 11.1
+        },
+        {
+          "dx_m": 0.0133,
+          "dy_m": 0.0653,
+          "yaw_deg": 0.8,
+          "success": true,
+          "reason": "lift held in gripper",
+          "metrics": {
+            "rise_m": 0.1499,
+            "contact_lift_s": 2.9
+          },
+          "error": null,
+          "sim_s": 11.1
+        },
+        {
+          "dx_m": -0.0349,
+          "dy_m": 0.0409,
+          "yaw_deg": 21.3,
+          "success": true,
+          "reason": "lift held in gripper",
+          "metrics": {
+            "rise_m": 0.1501,
+            "contact_lift_s": 2.9
+          },
+          "error": null,
+          "sim_s": 11.1
+        },
+        {
+          "dx_m": -0.0399,
+          "dy_m": 0.0656,
+          "yaw_deg": 86.9,
+          "success": true,
+          "reason": "lift held in gripper",
+          "metrics": {
+            "rise_m": 0.15,
+            "contact_lift_s": 2.9
+          },
+          "error": null,
+          "sim_s": 11.1
+        },
+        {
+          "dx_m": 0.0496,
+          "dy_m": 0.0643,
+          "yaw_deg": -34.2,
+          "success": true,
+          "reason": "lift held in gripper",
+          "metrics": {
+            "rise_m": 0.1499,
+            "contact_lift_s": 2.9
+          },
+          "error": null,
+          "sim_s": 11.1
+        },
+        {
+          "dx_m": 0.0368,
+          "dy_m": 0.0638,
+          "yaw_deg": 33.1,
+          "success": true,
+          "reason": "lift held in gripper",
+          "metrics": {
+            "rise_m": 0.1498,
+            "contact_lift_s": 2.9
+          },
+          "error": null,
+          "sim_s": 11.1
+        },
+        {
+          "dx_m": -0.0045,
+          "dy_m": -0.0639,
+          "yaw_deg": -11.8,
+          "success": true,
+          "reason": "lift held in gripper",
+          "metrics": {
+            "rise_m": 0.1499,
+            "contact_lift_s": 2.9
+          },
+          "error": null,
+          "sim_s": 11.1
+        }
+      ]
+    },
+    "learned_from": "rewritten by hand for the pad-centre TCP and force-limited gripper (2026-12-10); learned from: now learn to place cube, that should be starightforward",
+    "saved_at": "2026-12-10T18:05:56.340640+00:00"
+  },
+  "place_at": {
+    "doc": "Pick an object with pick_up, carry it to world (x, y) on the table, set it down upright and release",
+    "call": "place_at('agent_box', (-0.28, 0.0))",
+    "task": "place_at",
+    "verification": {
+      "task": "place_at",
+      "trials": 10,
+      "passed": 10,
+      "pass_rate": 1.0,
+      "seed": 0,
+      "runs": [
+        {
+          "dx_m": 0,
+          "dy_m": 0,
+          "yaw_deg": 0,
+          "success": true,
+          "reason": "placed and settled",
+          "metrics": {
+            "xy_error_m": 0.0004,
+            "tilt_deg": 0.0,
+            "settled_s": 0.5,
+            "resting": true
+          },
+          "error": null,
+          "sim_s": 21.3
+        },
+        {
+          "dx_m": 0.0551,
+          "dy_m": 0.0413,
+          "yaw_deg": -14.3,
+          "success": true,
+          "reason": "placed and settled",
+          "metrics": {
+            "xy_error_m": 0.003,
+            "tilt_deg": 0.0,
+            "settled_s": 0.5,
+            "resting": true
+          },
+          "error": null,
+          "sim_s": 21.3
+        },
+        {
+          "dx_m": -0.0386,
+          "dy_m": 0.0018,
+          "yaw_deg": -17.1,
+          "success": true,
+          "reason": "placed and settled",
+          "metrics": {
+            "xy_error_m": 0.0006,
+            "tilt_deg": 0.0,
+            "settled_s": 0.5,
+            "resting": true
+          },
+          "error": null,
+          "sim_s": 21.3
+        },
+        {
+          "dx_m": 0.0454,
+          "dy_m": -0.0315,
+          "yaw_deg": -4.2,
+          "success": true,
+          "reason": "placed and settled",
+          "metrics": {
+            "xy_error_m": 0.001,
+            "tilt_deg": 0.0,
+            "settled_s": 0.5,
+            "resting": true
+          },
+          "error": null,
+          "sim_s": 21.3
+        },
+        {
+          "dx_m": 0.0133,
+          "dy_m": 0.0653,
+          "yaw_deg": 0.8,
+          "success": true,
+          "reason": "placed and settled",
+          "metrics": {
+            "xy_error_m": 0.0011,
+            "tilt_deg": 0.0,
+            "settled_s": 0.5,
+            "resting": true
+          },
+          "error": null,
+          "sim_s": 21.3
+        },
+        {
+          "dx_m": -0.0349,
+          "dy_m": 0.0409,
+          "yaw_deg": 21.3,
+          "success": true,
+          "reason": "placed and settled",
+          "metrics": {
+            "xy_error_m": 0.0005,
+            "tilt_deg": 0.0,
+            "settled_s": 0.5,
+            "resting": true
+          },
+          "error": null,
+          "sim_s": 21.3
+        },
+        {
+          "dx_m": -0.0399,
+          "dy_m": 0.0656,
+          "yaw_deg": 86.9,
+          "success": true,
+          "reason": "placed and settled",
+          "metrics": {
+            "xy_error_m": 0.0008,
+            "tilt_deg": 0.0,
+            "settled_s": 0.5,
+            "resting": true
+          },
+          "error": null,
+          "sim_s": 21.3
+        },
+        {
+          "dx_m": 0.0496,
+          "dy_m": 0.0643,
+          "yaw_deg": -34.2,
+          "success": true,
+          "reason": "placed and settled",
+          "metrics": {
+            "xy_error_m": 0.0026,
+            "tilt_deg": 0.0,
+            "settled_s": 0.5,
+            "resting": true
+          },
+          "error": null,
+          "sim_s": 21.3
+        },
+        {
+          "dx_m": 0.0368,
+          "dy_m": 0.0638,
+          "yaw_deg": 33.1,
+          "success": true,
+          "reason": "placed and settled",
+          "metrics": {
+            "xy_error_m": 0.0023,
+            "tilt_deg": 0.0,
+            "settled_s": 0.5,
+            "resting": true
+          },
+          "error": null,
+          "sim_s": 21.3
+        },
+        {
+          "dx_m": -0.0045,
+          "dy_m": -0.0639,
+          "yaw_deg": -11.8,
+          "success": true,
+          "reason": "placed and settled",
+          "metrics": {
+            "xy_error_m": 0.0007,
+            "tilt_deg": 0.0,
+            "settled_s": 0.5,
+            "resting": true
+          },
+          "error": null,
+          "sim_s": 21.3
+        }
+      ]
+    },
+    "learned_from": "rewritten by hand for the pad-centre TCP and force-limited gripper (2026-12-10); learned from: now learn to place cube, that should be starightforward",
+    "saved_at": "2026-12-10T18:06:11.289533+00:00"
+  },
+  "pick_any": {
+    "doc": "General top-down grasp for any object that has a part narrower than the gripper (handles, stems, necks, boxes, cylinders, spheres, 8 mm-thin slabs up to 75 mm wide): plans candidate grasps from the camera points, ranks them with the grasp memory, retries on a miss/slip/drop (squeezing harder after a slip); returns grasp offset and height",
+    "call": "pick_any('hammer')",
+    "task": "lift",
+    "verification": {
+      "task": "lift",
+      "trials": 55,
+      "passed": 55,
+      "pass_rate": 1.0,
+      "seed": 3,
+      "per_object": {
+        "agent_box": "5/5",
+        "hammer": "5/5",
+        "mug": "5/5",
+        "sphere": "5/5",
+        "cylinder 4": "5/5",
+        "wine_glass": "5/5",
+        "thin_tube": "5/5",
+        "disc": "5/5",
+        "phone": "5/5",
+        "mouse": "5/5",
+        "bottle": "5/5"
+      },
+      "runs": [
+        {
+          "dx_m": 0,
+          "dy_m": 0,
+          "yaw_deg": 0,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.4,
+          "object": "agent_box"
+        },
+        {
+          "dx_m": -0.0419,
+          "dy_m": 0.0071,
+          "yaw_deg": -23.4,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.3,
+          "object": "agent_box"
+        },
+        {
+          "dx_m": 0.0166,
+          "dy_m": 0.0201,
+          "yaw_deg": -78.2,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.3,
+          "object": "agent_box"
+        },
+        {
+          "dx_m": -0.0779,
+          "dy_m": 0.054,
+          "yaw_deg": -43.3,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.4,
+          "object": "agent_box"
+        },
+        {
+          "dx_m": -0.0425,
+          "dy_m": 0.0793,
+          "yaw_deg": -5.4,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.3,
+          "object": "agent_box"
+        },
+        {
+          "dx_m": 0,
+          "dy_m": 0,
+          "yaw_deg": 0,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.6,
+          "object": "hammer"
+        },
+        {
+          "dx_m": -0.0419,
+          "dy_m": 0.0071,
+          "yaw_deg": -23.4,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.6,
+          "object": "hammer"
+        },
+        {
+          "dx_m": 0.0166,
+          "dy_m": 0.0201,
+          "yaw_deg": -78.2,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.5,
+          "object": "hammer"
+        },
+        {
+          "dx_m": -0.0779,
+          "dy_m": 0.054,
+          "yaw_deg": -43.3,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.6,
+          "object": "hammer"
+        },
+        {
+          "dx_m": -0.0425,
+          "dy_m": 0.0793,
+          "yaw_deg": -5.4,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.6,
+          "object": "hammer"
+        },
+        {
+          "dx_m": 0,
+          "dy_m": 0,
+          "yaw_deg": 0,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.8,
+          "object": "mug"
+        },
+        {
+          "dx_m": -0.0419,
+          "dy_m": 0.0071,
+          "yaw_deg": -23.4,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.8,
+          "object": "mug"
+        },
+        {
+          "dx_m": 0.0166,
+          "dy_m": 0.0201,
+          "yaw_deg": -78.2,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.8,
+          "object": "mug"
+        },
+        {
+          "dx_m": -0.0779,
+          "dy_m": 0.054,
+          "yaw_deg": -43.3,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.9,
+          "object": "mug"
+        },
+        {
+          "dx_m": -0.0425,
+          "dy_m": 0.0793,
+          "yaw_deg": -5.4,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.6,
+          "object": "mug"
+        },
+        {
+          "dx_m": 0,
+          "dy_m": 0,
+          "yaw_deg": 0,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 38.4,
+          "object": "sphere"
+        },
+        {
+          "dx_m": -0.0419,
+          "dy_m": 0.0071,
+          "yaw_deg": -23.4,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.3,
+          "object": "sphere"
+        },
+        {
+          "dx_m": 0.0166,
+          "dy_m": 0.0201,
+          "yaw_deg": -78.2,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 20.5,
+          "object": "sphere"
+        },
+        {
+          "dx_m": -0.0779,
+          "dy_m": 0.054,
+          "yaw_deg": -43.3,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.3,
+          "object": "sphere"
+        },
+        {
+          "dx_m": -0.0425,
+          "dy_m": 0.0793,
+          "yaw_deg": -5.4,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.3,
+          "object": "sphere"
+        },
+        {
+          "dx_m": 0,
+          "dy_m": 0,
+          "yaw_deg": 0,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.5,
+          "object": "cylinder 4"
+        },
+        {
+          "dx_m": -0.0419,
+          "dy_m": 0.0071,
+          "yaw_deg": -23.4,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.5,
+          "object": "cylinder 4"
+        },
+        {
+          "dx_m": 0.0166,
+          "dy_m": 0.0201,
+          "yaw_deg": -78.2,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.5,
+          "object": "cylinder 4"
+        },
+        {
+          "dx_m": -0.0779,
+          "dy_m": 0.054,
+          "yaw_deg": -43.3,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.5,
+          "object": "cylinder 4"
+        },
+        {
+          "dx_m": -0.0425,
+          "dy_m": 0.0793,
+          "yaw_deg": -5.4,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.5,
+          "object": "cylinder 4"
+        },
+        {
+          "dx_m": 0,
+          "dy_m": 0,
+          "yaw_deg": 0,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.1,
+          "object": "wine_glass"
+        },
+        {
+          "dx_m": -0.0419,
+          "dy_m": 0.0071,
+          "yaw_deg": -23.4,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.1,
+          "object": "wine_glass"
+        },
+        {
+          "dx_m": 0.0166,
+          "dy_m": 0.0201,
+          "yaw_deg": -78.2,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.1,
+          "object": "wine_glass"
+        },
+        {
+          "dx_m": -0.0779,
+          "dy_m": 0.054,
+          "yaw_deg": -43.3,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.1,
+          "object": "wine_glass"
+        },
+        {
+          "dx_m": -0.0425,
+          "dy_m": 0.0793,
+          "yaw_deg": -5.4,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.1,
+          "object": "wine_glass"
+        },
+        {
+          "dx_m": 0,
+          "dy_m": 0,
+          "yaw_deg": 0,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.7,
+          "object": "thin_tube"
+        },
+        {
+          "dx_m": -0.0419,
+          "dy_m": 0.0071,
+          "yaw_deg": -23.4,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.7,
+          "object": "thin_tube"
+        },
+        {
+          "dx_m": 0.0166,
+          "dy_m": 0.0201,
+          "yaw_deg": -78.2,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.6,
+          "object": "thin_tube"
+        },
+        {
+          "dx_m": -0.0779,
+          "dy_m": 0.054,
+          "yaw_deg": -43.3,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.6,
+          "object": "thin_tube"
+        },
+        {
+          "dx_m": -0.0425,
+          "dy_m": 0.0793,
+          "yaw_deg": -5.4,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.7,
+          "object": "thin_tube"
+        },
+        {
+          "dx_m": 0,
+          "dy_m": 0,
+          "yaw_deg": 0,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.1,
+          "object": "disc"
+        },
+        {
+          "dx_m": -0.0419,
+          "dy_m": 0.0071,
+          "yaw_deg": -23.4,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.1,
+          "object": "disc"
+        },
+        {
+          "dx_m": 0.0166,
+          "dy_m": 0.0201,
+          "yaw_deg": -78.2,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.1,
+          "object": "disc"
+        },
+        {
+          "dx_m": -0.0779,
+          "dy_m": 0.054,
+          "yaw_deg": -43.3,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.1,
+          "object": "disc"
+        },
+        {
+          "dx_m": -0.0425,
+          "dy_m": 0.0793,
+          "yaw_deg": -5.4,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.1,
+          "object": "disc"
+        },
+        {
+          "dx_m": 0,
+          "dy_m": 0,
+          "yaw_deg": 0,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.0,
+          "object": "phone"
+        },
+        {
+          "dx_m": -0.0419,
+          "dy_m": 0.0071,
+          "yaw_deg": -23.4,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.0,
+          "object": "phone"
+        },
+        {
+          "dx_m": 0.0166,
+          "dy_m": 0.0201,
+          "yaw_deg": -78.2,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.0,
+          "object": "phone"
+        },
+        {
+          "dx_m": -0.0779,
+          "dy_m": 0.054,
+          "yaw_deg": -43.3,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.0,
+          "object": "phone"
+        },
+        {
+          "dx_m": -0.0425,
+          "dy_m": 0.0793,
+          "yaw_deg": -5.4,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.0,
+          "object": "phone"
+        },
+        {
+          "dx_m": 0,
+          "dy_m": 0,
+          "yaw_deg": 0,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.2,
+          "object": "mouse"
+        },
+        {
+          "dx_m": -0.0419,
+          "dy_m": 0.0071,
+          "yaw_deg": -23.4,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.2,
+          "object": "mouse"
+        },
+        {
+          "dx_m": 0.0166,
+          "dy_m": 0.0201,
+          "yaw_deg": -78.2,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.2,
+          "object": "mouse"
+        },
+        {
+          "dx_m": -0.0779,
+          "dy_m": 0.054,
+          "yaw_deg": -43.3,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.3,
+          "object": "mouse"
+        },
+        {
+          "dx_m": -0.0425,
+          "dy_m": 0.0793,
+          "yaw_deg": -5.4,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.1,
+          "object": "mouse"
+        },
+        {
+          "dx_m": 0,
+          "dy_m": 0,
+          "yaw_deg": 0,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.5,
+          "object": "bottle"
+        },
+        {
+          "dx_m": -0.0419,
+          "dy_m": 0.0071,
+          "yaw_deg": -23.4,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.5,
+          "object": "bottle"
+        },
+        {
+          "dx_m": 0.0166,
+          "dy_m": 0.0201,
+          "yaw_deg": -78.2,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.5,
+          "object": "bottle"
+        },
+        {
+          "dx_m": -0.0779,
+          "dy_m": 0.054,
+          "yaw_deg": -43.3,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.5,
+          "object": "bottle"
+        },
+        {
+          "dx_m": -0.0425,
+          "dy_m": 0.0793,
+          "yaw_deg": -5.4,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 9.5,
+          "object": "bottle"
+        }
+      ]
+    },
+    "learned_from": "Claude Code session 2026-12-10: generalised grasping across 11 test objects",
+    "saved_at": "2026-12-10T18:19:09.396095+00:00"
+  },
+  "place_on": {
+    "doc": "Put one object on top of, or into the cavity of, another (ball into a glass/cup, block onto a box): measures the receiver's top from the cameras, picks the object (pick_up, or pick_any when pick_up refuses), carries it over everything, lowers it to just above the receiver's top, centred, and releases",
+    "call": "place_on('sphere', 'wine_glass')",
+    "task": "place_on",
+    "verification": {
+      "task": "place_on",
+      "trials": 10,
+      "passed": 9,
+      "pass_rate": 0.9,
+      "seed": 0,
+      "runs": [
+        {
+          "dx_m": 0,
+          "dy_m": 0,
+          "yaw_deg": 0,
+          "success": true,
+          "reason": "resting on the receiver",
+          "metrics": {
+            "rise_m": 0.1087,
+            "receiver_tilt_deg": 0.0111,
+            "still_s": 0.5,
+            "touching": [
+              "bench_0d1dbe45"
+            ]
+          },
+          "error": null,
+          "sim_s": 18.1
+        },
+        {
+          "dx_m": -0.0037,
+          "dy_m": 0.0133,
+          "yaw_deg": 73.5,
+          "also": {
+            "0d1dbe45": {
+              "dx_m": -0.0639,
+              "dy_m": -0.0105,
+              "yaw_deg": 20.0
+            }
+          },
+          "success": true,
+          "reason": "resting on the receiver",
+          "metrics": {
+            "rise_m": 0.1094,
+            "receiver_tilt_deg": 0.0109,
+            "still_s": 0.5,
+            "touching": [
+              "bench_0d1dbe45"
+            ]
+          },
+          "error": null,
+          "sim_s": 18.1
+        },
+        {
+          "dx_m": -0.0037,
+          "dy_m": 0.0584,
+          "yaw_deg": -43.1,
+          "also": {
+            "0d1dbe45": {
+              "dx_m": -0.0162,
+              "dy_m": 0.052,
+              "yaw_deg": 30.3
+            }
+          },
+          "success": true,
+          "reason": "resting on the receiver",
+          "metrics": {
+            "rise_m": 0.1094,
+            "receiver_tilt_deg": 0.0115,
+            "still_s": 0.5,
+            "touching": [
+              "bench_0d1dbe45"
+            ]
+          },
+          "error": null,
+          "sim_s": 18.1
+        },
+        {
+          "dx_m": -0.028,
+          "dy_m": 0.0593,
+          "yaw_deg": -55.6,
+          "also": {
+            "0d1dbe45": {
+              "dx_m": -0.0083,
+              "dy_m": -0.0671,
+              "yaw_deg": -32.4
+            }
+          },
+          "success": true,
+          "reason": "resting on the receiver",
+          "metrics": {
+            "rise_m": 0.1091,
+            "receiver_tilt_deg": 0.0119,
+            "still_s": 0.5,
+            "touching": [
+              "bench_0d1dbe45"
+            ]
+          },
+          "error": null,
+          "sim_s": 18.1
+        },
+        {
+          "dx_m": 0.0013,
+          "dy_m": 0.0693,
+          "yaw_deg": -70.4,
+          "also": {
+            "0d1dbe45": {
+              "dx_m": -0.0088,
+              "dy_m": 0.0154,
+              "yaw_deg": -20.7
+            }
+          },
+          "success": true,
+          "reason": "resting on the receiver",
+          "metrics": {
+            "rise_m": 0.1096,
+            "receiver_tilt_deg": 0.0109,
+            "still_s": 0.5,
+            "touching": [
+              "bench_0d1dbe45"
+            ]
+          },
+          "error": null,
+          "sim_s": 18.1
+        },
+        {
+          "dx_m": -0.0497,
+          "dy_m": -0.0501,
+          "yaw_deg": 20.3,
+          "also": {
+            "0d1dbe45": {
+              "dx_m": -0.0022,
+              "dy_m": 0.0208,
+              "yaw_deg": 62.1
+            }
+          },
+          "success": true,
+          "reason": "resting on the receiver",
+          "metrics": {
+            "rise_m": 0.1124,
+            "receiver_tilt_deg": 0.0112,
+            "still_s": 0.5,
+            "touching": [
+              "bench_0d1dbe45"
+            ]
+          },
+          "error": null,
+          "sim_s": 16.4
+        },
+        {
+          "dx_m": -0.0411,
+          "dy_m": 0.037,
+          "yaw_deg": -68.9,
+          "also": {
+            "0d1dbe45": {
+              "dx_m": -0.0268,
+              "dy_m": 0.0505,
+              "yaw_deg": -71.9
+            }
+          },
+          "success": true,
+          "reason": "resting on the receiver",
+          "metrics": {
+            "rise_m": 0.1088,
+            "receiver_tilt_deg": 0.0106,
+            "still_s": 0.5,
+            "touching": [
+              "bench_0d1dbe45"
+            ]
+          },
+          "error": null,
+          "sim_s": 18.2
+        },
+        {
+          "dx_m": 0.0216,
+          "dy_m": 0.017,
+          "yaw_deg": 13.7,
+          "also": {
+            "0d1dbe45": {
+              "dx_m": -0.0174,
+              "dy_m": -0.0208,
+              "yaw_deg": 86.5
+            }
+          },
+          "success": true,
+          "reason": "resting on the receiver",
+          "metrics": {
+            "rise_m": 0.1093,
+            "receiver_tilt_deg": 0.0109,
+            "still_s": 0.5,
+            "touching": [
+              "bench_0d1dbe45"
+            ]
+          },
+          "error": null,
+          "sim_s": 18.1
+        },
+        {
+          "dx_m": -0.0742,
+          "dy_m": -0.0765,
+          "yaw_deg": 83.0,
+          "also": {
+            "0d1dbe45": {
+              "dx_m": -0.0504,
+              "dy_m": -0.0602,
+              "yaw_deg": -52.1
+            }
+          },
+          "success": true,
+          "reason": "resting on the receiver",
+          "metrics": {
+            "rise_m": 0.1087,
+            "receiver_tilt_deg": 0.0105,
+            "still_s": 0.5,
+            "touching": [
+              "bench_0d1dbe45"
+            ]
+          },
+          "error": null,
+          "sim_s": 18.1
+        },
+        {
+          "dx_m": -0.0447,
+          "dy_m": 0.0235,
+          "yaw_deg": -26.9,
+          "also": {
+            "0d1dbe45": {
+              "dx_m": -0.0511,
+              "dy_m": 0.0006,
+              "yaw_deg": -82.9
+            }
+          },
+          "success": false,
+          "reason": "not touching the receiver",
+          "metrics": {
+            "rise_m": 0.0218,
+            "receiver_tilt_deg": 0.0,
+            "still_s": 0.5,
+            "touching": [
+              "table"
+            ]
+          },
+          "error": [
+            "RuntimeError: sphere slipped out while carrying"
+          ],
+          "sim_s": 13.0
+        }
+      ]
+    },
+    "learned_from": "learn new skill to place one object on top or inisde the cavity of another object",
+    "saved_at": "2026-12-10T18:50:55.340801+00:00"
+  }
+}

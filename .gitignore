@@ -17,6 +17,7 @@ uploads/
 datasets/
 agent_memory/
 sessions/
+inference/
 
 # generated outputs and local settings
 collision_proxy_out/

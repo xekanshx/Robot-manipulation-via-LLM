@@ -17,38 +17,74 @@ def _frame(model, data):
 
 
 def settle(object_id: str, robot: str, placement: Placement) -> dict:
+    """Single-object settle (legacy per-object placement)."""
     model, data, _ = build(robot, "upload_bench", object_id, placement_override=placement)
-    name = f"uploaded_{object_id[:12]}"
-    body = model.body(name).id
-    joint = model.joint(f"{name}_free")
-    qadr, vadr = int(joint.qposadr[0]), int(joint.dofadr[0])
+    out = _settle(model, data, [f"uploaded_{object_id[:12]}"])
+    out["settled"] = out.pop("poses")[f"uploaded_{object_id[:12]}"]
+    return out
+
+
+def settle_bench(robot: str, iid: str, placement: Placement) -> dict:
+    """Drop bench instance `iid` from `placement` with every other instance
+    also free under gravity, so objects can knock into and rest on each other.
+    Returns poses keyed by instance id."""
+    from llm_policy_maker import bench
+
+    instances = bench.placeable_instances()
+    if not any(inst["iid"] == iid for inst in instances):
+        raise FileNotFoundError(f"unknown instance '{iid}'")
+    model, data, _ = build(robot, "upload_bench", bench=instances, bench_override=(iid, placement))
+    names = {bench.body_name(inst["iid"]): inst["iid"] for inst in instances}
+    out = _settle(model, data, list(names))
+    from llm_policy_maker.sanity import instance_warnings
+    out["warnings"] = instance_warnings(model, data, robot, bench.body_name(iid))
+    out["poses"] = {names[n]: pose for n, pose in out["poses"].items()}
+    out["settle_report"]["fell_off_table"] = [names[n] for n in out["settle_report"]["fell_off_table"]]
+    return out
+
+
+def _settle(model, data, names: list[str]) -> dict:
+    """Step until every named free body is quiet, holding the robot at home.
+    A run lasts 2-5 s of sim time; it stops early if a body falls off the table."""
+    bodies = {name: model.body(name).id for name in names}
+    joints = {name: model.joint(f"{name}_free") for name in names}
+    qadr = {n: int(j.qposadr[0]) for n, j in joints.items()}
+    vadr = {n: int(j.dofadr[0]) for n, j in joints.items()}
     # Keep the robot's home pose fixed, including robots whose actuator gains
     # alone cannot hold their joints during a five-second settle.
     home_qpos = data.qpos.copy()
-    robot_dofs = np.r_[0:vadr, vadr + 6:model.nv]
-    object_geoms = {g for g in range(model.ngeom) if model.geom_bodyid[g] == body}
-    visual_geom = model.geom(f"{name}_visual_geom").id
+    held_q = np.ones(model.nq, dtype=bool)
+    held_v = np.ones(model.nv, dtype=bool)
+    for n in names:
+        held_q[qadr[n]:qadr[n] + 7] = False
+        held_v[vadr[n]:vadr[n] + 6] = False
+    object_geoms = {g for g in range(model.ngeom) if model.geom_bodyid[g] in bodies.values()}
+    visual_geoms = {n: model.geom(f"{n}_visual_geom").id for n in names}
 
     def robot_contacts(penetrating_only=False):
-        names = set()
+        found = set()
         for contact in data.contact:
             a, b = int(contact.geom1), int(contact.geom2)
             other = b if a in object_geoms else a if b in object_geoms else None
-            if other is None or (penetrating_only and contact.dist >= -1e-6):
+            if other is None or other in object_geoms or (penetrating_only and contact.dist >= -1e-6):
                 continue
             other_name = model.geom(other).name or f"{model.body(model.geom_bodyid[other]).name}/geom_{other}"
             if other_name not in {"floor", "table_top"} and not other_name.startswith("table_leg_"):
-                names.add(other_name)
-        return sorted(names)
+                found.add(other_name)
+        return sorted(found)
+
+    def poses():
+        return {n: {"pos": data.qpos[qadr[n]:qadr[n] + 3].tolist(),
+                    "quat": data.qpos[qadr[n] + 3:qadr[n] + 7].tolist()} for n in names}
 
     overlap = robot_contacts(penetrating_only=True)
     initial = _frame(model, data)
     if overlap:
         report = {"sim_seconds": 0.0, "linear_speed_m_s": 0.0,
                   "angular_speed_deg_s": 0.0, "robot_touched": True,
-                  "contacting_geoms": overlap}
+                  "contacting_geoms": overlap, "fell_off_table": []}
         return {"status": "robot_overlap", "settle_report": report,
-                "frames": [initial], "fps": 20, "settled": None}
+                "frames": [initial], "fps": 20, "poses": poses()}
 
     touched = False
     frames = [initial]
@@ -57,19 +93,20 @@ def settle(object_id: str, robot: str, placement: Placement) -> dict:
     max_steps = math.ceil(5 / model.opt.timestep)
     quiet_steps = 0
     status = "not_settled"
+    fell: list[str] = []
     linear_speed = angular_speed = 0.0
     for step in range(1, max_steps + 1):
-        data.qpos[:qadr] = home_qpos[:qadr]
-        data.qpos[qadr + 7:] = home_qpos[qadr + 7:]
-        data.qvel[robot_dofs] = 0
+        data.qpos[held_q] = home_qpos[held_q]
+        data.qvel[held_v] = 0
         mujoco.mj_step(model, data)
         touched |= bool(robot_contacts())
-        linear_speed = float(np.linalg.norm(data.qvel[vadr:vadr + 3]))
-        angular_speed = float(np.linalg.norm(data.qvel[vadr + 3:vadr + 6]) * 180 / math.pi)
+        linear_speed = max(float(np.linalg.norm(data.qvel[vadr[n]:vadr[n] + 3])) for n in names)
+        angular_speed = max(float(np.linalg.norm(data.qvel[vadr[n] + 3:vadr[n] + 6])) for n in names) * 180 / math.pi
         quiet_steps = quiet_steps + 1 if linear_speed <= .001 and angular_speed <= 1 else 0
         if step % every == 0:
             frames.append(_frame(model, data))
-        if data.geom_xpos[visual_geom, 2] < TABLE_TOP_Z:
+        fell = [n for n in names if data.geom_xpos[visual_geoms[n], 2] < TABLE_TOP_Z]
+        if fell:
             status = "fell_off_table"
             break
         if step >= min_steps and quiet_steps >= round(.25 / model.opt.timestep):
@@ -79,9 +116,7 @@ def settle(object_id: str, robot: str, placement: Placement) -> dict:
         frames.append(_frame(model, data))
     report = {"sim_seconds": round(float(data.time), 3),
               "linear_speed_m_s": linear_speed, "angular_speed_deg_s": angular_speed,
-              "robot_touched": touched, "contacting_geoms": []}
-    pose = {"pos": data.qpos[qadr:qadr + 3].tolist(),
-            "quat": data.qpos[qadr + 3:qadr + 7].tolist()}
+              "robot_touched": touched, "contacting_geoms": [], "fell_off_table": fell}
     return {"status": status, "settle_report": report,
             "frames": frames, "fps": round(1 / (every * model.opt.timestep)),
-            "settled": pose}
+            "poses": poses()}

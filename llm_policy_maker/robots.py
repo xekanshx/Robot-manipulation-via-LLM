@@ -154,8 +154,74 @@ def attach_so101(spec: mujoco.MjSpec, mount: Mount) -> None:
     _attach_file(spec, SO101_XML, "so101_", mount)
 
 
+# Panda physics (2026-12-10, see docs/DECISIONS.md). Menagerie's gripper is a weak
+# position servo (100 N/m on the finger tendon): it squeezes ~1.5 N per finger on a
+# 6 cm cube and ~0.5 N on a 2 cm rod. The real Franka Hand grips with up to 70 N.
+# Here the servo is stiff and force-limited, so each finger pushes with the set
+# force on any object width, at a limited closing speed. The arm's bodies have
+# gravity compensation, as the real Panda's controller has; without it the arm
+# sags 3-11 mm under its position servos.
+PANDA_GRIP_KP = 20000.0           # N/m on the finger tendon (tendon length = per-finger travel)
+PANDA_GRIP_KV = 300.0             # N s/m
+PANDA_GRIP_FORCE_N = 20.0         # default squeeze per finger
+PANDA_GRIP_MAX_FORCE_N = 70.0     # Franka Hand continuous force
+PANDA_GRIP_SPEED_M_S = 0.05       # per finger: finger damping = force / speed
+PANDA_GRIP_ACTUATOR = "panda_actuator8"
+PANDA_FINGER_JOINTS = ("panda_finger_joint1", "panda_finger_joint2")
+# Finger-pad contacts dominate the object's in the parameter mix (solmix). Measured
+# 2026-12-10 (cube, 8 mm slab, 2 cm rod, 1 cm tube, upright 1 cm tube on the table):
+# - MuJoCo's default (0.02, 1) / (0.9, 0.95) lets the pads sink ~4.5 mm into each
+#   side of an upright 1 cm tube at 20 N, i.e. the fingers close on "nothing";
+# - stiffer pads with damping ratio 1 bounce off flat faces (contacts flicker,
+#   squeeze 20 +- 7 N) and a cube or slab slips out.
+# This setting is ~3.7x the default stiffness, over-damped (ratio 2) and near-hard
+# (impedance 0.95-0.99): squeeze is steady at the set force on every test shape and
+# the upright tube stops at 7.0 mm at both 6 g and 60 g.
+PANDA_PAD_SOLREF = (0.005, 2.0)
+PANDA_PAD_SOLIMP = (0.95, 0.99, 0.001, 0.5, 2.0)
+PANDA_PAD_SOLMIX = 1000.0
+# Torsional friction (condim 4): a rubber pad's contact patch resists an object
+# swinging about the line between the fingers (mug, hammer held off its centre).
+PANDA_PAD_CONDIM = 4
+
+
+def tune_panda(child: mujoco.MjSpec) -> None:
+    """Apply the physics above to an un-prefixed Panda MjSpec."""
+    for body in child.bodies:
+        if body.name != "world":
+            body.gravcomp = 1.0
+    act = child.actuator("actuator8")
+    gain = list(act.gainprm)
+    gain[0] = PANDA_GRIP_KP * 0.04 / 255  # ctrl 0..255 -> tendon 0..0.04 m
+    act.gainprm = gain
+    bias = list(act.biasprm)
+    bias[1], bias[2] = -PANDA_GRIP_KP, -PANDA_GRIP_KV
+    act.biasprm = bias
+    act.forcerange = [-2 * PANDA_GRIP_FORCE_N, 2 * PANDA_GRIP_FORCE_N]  # tendon splits it over two fingers
+    for name in ("finger_joint1", "finger_joint2"):
+        child.joint(name).damping = [PANDA_GRIP_FORCE_N / PANDA_GRIP_SPEED_M_S, 0, 0]
+    for body_name in ("left_finger", "right_finger"):
+        for geom in child.body(body_name).geoms:
+            if geom.contype or geom.conaffinity:
+                geom.solref = list(PANDA_PAD_SOLREF)
+                geom.solimp = list(PANDA_PAD_SOLIMP)
+                geom.solmix = PANDA_PAD_SOLMIX
+                geom.condim = PANDA_PAD_CONDIM
+
+
+def set_panda_grip(model: mujoco.MjModel, force_n: float, speed_m_s: float = PANDA_GRIP_SPEED_M_S) -> None:
+    """Change the squeeze per finger and the closing speed of a compiled model."""
+    act = model.actuator(PANDA_GRIP_ACTUATOR).id
+    model.actuator_forcerange[act] = [-2 * force_n, 2 * force_n]
+    for name in PANDA_FINGER_JOINTS:
+        model.dof_damping[model.joint(name).dofadr[0]] = force_n / speed_m_s
+
+
 def attach_panda(spec: mujoco.MjSpec, mount: Mount) -> None:
-    _attach_file(spec, PANDA_XML, "panda_", mount)
+    child = mujoco.MjSpec.from_file(str(PANDA_XML))
+    tune_panda(child)
+    frame = spec.worldbody.add_frame(pos=list(mount.pos), quat=mount.quat)
+    spec.attach(child, prefix="panda_", frame=frame)
 
 
 def _rotate_z(v: np.ndarray, yaw: float) -> np.ndarray:
@@ -198,7 +264,10 @@ ROBOTS: dict[str, Robot] = {
 
 def build(robot_id: str, scene_id: str, object_id: str | None = None,
           spec_hook: Callable[[mujoco.MjSpec], None] | None = None,
-          *, placement_override=None) -> tuple[mujoco.MjModel, mujoco.MjData, mujoco.MjSpec]:
+          *, placement_override=None, bench=None,
+          bench_override=None) -> tuple[mujoco.MjModel, mujoco.MjData, mujoco.MjSpec]:
+    """bench: list of upload-bench instances (llm_policy_maker.bench) to add;
+    bench_override: (iid, Placement) drops that instance from a new placement."""
     robot, scene = ROBOTS[robot_id], SCENES[scene_id]
     mount = scene.mounts[robot_id]
     spec = base_spec()
@@ -208,6 +277,11 @@ def build(robot_id: str, scene_id: str, object_id: str | None = None,
             raise ValueError("uploaded objects can only be loaded on upload_bench")
         from llm_policy_maker.uploads import add_saved_object
         add_saved_object(spec, object_id, placement_override)
+    if bench:
+        if scene_id != "upload_bench":
+            raise ValueError("uploaded objects can only be loaded on upload_bench")
+        from llm_policy_maker.bench import add_bench_to_spec
+        add_bench_to_spec(spec, bench, bench_override)
     if mount.pedestal_half_xy:
         add_pedestal(spec, mount)
     robot.attach(spec, mount)

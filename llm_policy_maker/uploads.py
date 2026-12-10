@@ -5,9 +5,11 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 import hashlib
 import json
+import threading
 import math
 from pathlib import Path
 import re
+from typing import Callable
 
 import mujoco
 import numpy as np
@@ -102,7 +104,11 @@ def read_object(object_id: str) -> dict:
     path = object_dir(object_id) / "meta.json"
     if not path.is_file():
         raise FileNotFoundError(f"unknown object '{object_id}'")
-    return json.loads(path.read_text(encoding="utf-8"))
+    meta = json.loads(path.read_text(encoding="utf-8"))
+    meta.get("qa", {}).get("notes", [])[:] = [
+        note for note in meta.get("qa", {}).get("notes", [])
+        if note != "GLB materials and textures are lost in the generated OBJ visual round-trip."]
+    return meta
 
 
 def list_objects() -> list[dict]:
@@ -118,7 +124,48 @@ def list_objects() -> list[dict]:
     return sorted(objects, key=lambda obj: obj["created_at"], reverse=True)
 
 
-def save_upload(content: bytes, name: str, longest_mm: float, mass_g: float) -> dict:
+# Placeable objects (the ones the user can pick) have unique names,
+# case-insensitive: a taken name gets " 2", " 3", ... Failed uploads keep
+# whatever name they were given. The lock covers naming + writing meta.json.
+_NAME_LOCK = threading.Lock()
+
+
+def _numbered(name: str, taken: set[str]) -> str:
+    if name.casefold() not in taken:
+        return name
+    n = 2
+    while f"{name} {n}".casefold() in taken:
+        n += 1
+    return f"{name} {n}"
+
+
+def _write_meta_unique(meta_path: Path, meta: dict) -> None:
+    with _NAME_LOCK:
+        if meta["placeable"]:
+            taken = {o["name"].casefold() for o in list_objects()
+                     if o["placeable"] and o["id"] != meta["id"]}
+            meta["name"] = _numbered(meta["name"], taken)
+        meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+
+def dedupe_names() -> list[tuple[str, str, str]]:
+    """Rename placeable objects that share a name: the oldest keeps it, later
+    ones become "name 2", "name 3". Returns (id, old, new) per rename."""
+    renamed = []
+    with _NAME_LOCK:
+        taken: set[str] = set()
+        for meta in sorted((o for o in list_objects() if o["placeable"]), key=lambda o: o["created_at"]):
+            new = _numbered(meta["name"], taken)
+            taken.add(new.casefold())
+            if new != meta["name"]:
+                renamed.append((meta["id"], meta["name"], new))
+                meta["name"] = new
+                (object_dir(meta["id"]) / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    return renamed
+
+
+def save_upload(content: bytes, name: str, longest_mm: float, mass_g: float,
+                progress: Callable[[str], None] | None = None) -> dict:
     if not content.startswith(b"glTF") or len(content) < 12:
         raise ValueError("file must be a GLB (glTF magic number missing)")
     if len(content) > MAX_UPLOAD_BYTES:
@@ -166,10 +213,10 @@ def save_upload(content: bytes, name: str, longest_mm: float, mass_g: float) -> 
                 "qa": {"status": "fail", "categories": summary,
                        "notes": ["GLB loading failed; the object was not placed."]},
                 "placeable": False, "created_at": datetime.now(timezone.utc).isoformat()}
-        meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        _write_meta_unique(meta_path, meta)
         return {**meta, "cache_hit": False}
     report = run_pipeline(glb, mass_kg, folder / "generated", assumed_scale=assumed_scale,
-                          cache_dir=folder / "cache", name=name)
+                          cache_dir=folder / "cache", name=name, progress=progress)
     summary = {category: asdict(getattr(report, category)) for category in CATEGORIES}
     meta = {
         "id": object_id,
@@ -181,17 +228,22 @@ def save_upload(content: bytes, name: str, longest_mm: float, mass_g: float) -> 
         "mass_g": mass_g,
         "piece_count": report.piece_count,
         "qa": {"status": report.status, "categories": summary,
-               "notes": ["glTF Y-up rotated to MuJoCo Z-up before scale; bbox bottom placed 0.5 mm above the table.",
-                         "GLB materials and textures are lost in the generated OBJ visual round-trip."]},
+               "notes": ["glTF Y-up rotated to MuJoCo Z-up before scale; bbox bottom placed 0.5 mm above the table."]},
         "placeable": report.load.status == "pass" and report.decomposition.status == "pass",
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
-    meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    _write_meta_unique(meta_path, meta)
     return {**meta, "cache_hit": False}
 
 
-def add_saved_object(spec: mujoco.MjSpec, object_id: str,
-                     placement_override: Placement | None = None) -> None:
+def add_object_instance(spec: mujoco.MjSpec, object_id: str, body_name: str,
+                        placement: Placement | None, settled: dict | None = None) -> mujoco.MjsBody:
+    """Add one copy of a saved object as body `body_name`.
+
+    With a placement, meshes are scaled to its size and the body sits at
+    `settled` (a saved {pos, quat}) or, if None, at the placement's drop pose.
+    Without one, the object keeps its upload size, upright at PLACEMENT_XY.
+    """
     meta = read_object(object_id)
     if not meta["placeable"]:
         raise ValueError("object failed loading or decomposition and cannot be placed")
@@ -201,22 +253,30 @@ def add_saved_object(spec: mujoco.MjSpec, object_id: str,
     decomp = load_cached_decomposition(glb, meta["assumed_scale"], folder / "cache")
     if decomp is None:
         raise ValueError("cached collision pieces are missing")
-    saved = (read_placement(object_id) if placement_override is None
-             and (folder / "placement.json").is_file() else None)
-    placement = placement_override or (Placement.model_validate(saved["placement"]) if saved else None)
     mass = placement_mass(meta, placement) if placement else meta["mass_kg"]
-    body = add_generated_body(spec, f"uploaded_{object_id[:12]}", loaded, decomp,
-                              mass, folder / "generated")
+    body = add_generated_body(spec, body_name, loaded, decomp, mass, folder / "generated")
     if placement:
         scale = placement.size_mm / meta["longest_mm"]
         for mesh in spec.meshes:
             if mesh.name.startswith(body.name + "_"):
                 mesh.scale = [scale] * 3
-        pose = (drop_body_pose(decomp, placement, scale) if placement_override is not None
-                else (saved["settled"]["pos"], saved["settled"]["quat"]))
+        pose = ((settled["pos"], settled["quat"]) if settled is not None
+                else drop_body_pose(decomp, placement, scale))
         body.pos, body.quat = pose
-        return
+        return body
     bottom = loaded.mesh.bounds[0]
     center = (loaded.mesh.bounds[0] + loaded.mesh.bounds[1]) / 2
     body.pos = [PLACEMENT_XY[0] - float(center[0]), PLACEMENT_XY[1] - float(center[1]),
                 TABLE_TOP_Z + TABLE_CLEARANCE_M - float(bottom[2])]
+    return body
+
+
+def add_saved_object(spec: mujoco.MjSpec, object_id: str,
+                     placement_override: Placement | None = None) -> None:
+    """Single-object path (agent, skills, legacy /api/load?object=)."""
+    folder = object_dir(object_id)
+    saved = (read_placement(object_id) if placement_override is None
+             and (folder / "placement.json").is_file() else None)
+    placement = placement_override or (Placement.model_validate(saved["placement"]) if saved else None)
+    settled = saved["settled"] if saved and placement_override is None else None
+    add_object_instance(spec, object_id, f"uploaded_{object_id[:12]}", placement, settled)

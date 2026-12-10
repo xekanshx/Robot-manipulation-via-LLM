@@ -111,9 +111,9 @@ points, colors = cloud(["cam_left", "cam_right"])
 assert len(points) > 0
 x, y, z = box["centroid"]
 q = observe()["tcp"]["quat"]
-execute([{"t":5.0,"pos":[x,y,z+.067],"quat":q,"allow_object_contact":True}])
+execute([{"t":5.0,"pos":[x,y,z+.004],"quat":q,"allow_object_contact":True}])
 gripper("close")
-execute([{"t":3.0,"pos":[x,y,z+.217],"quat":q,"allow_object_contact":True}])
+execute([{"t":3.0,"pos":[x,y,z+.154],"quat":q,"allow_object_contact":True}])
 hold(1.2)
 done(True,"object lifted")
 '''
@@ -137,11 +137,11 @@ points, colors = cloud(["cam_left", "cam_right"])
 assert len(points) > 0
 x, y, z = box["centroid"]
 q = observe()["tcp"]["quat"]
-execute([{"t":5.0,"pos":[x,y,z+.067],"quat":q,"allow_object_contact":True}])
+execute([{"t":5.0,"pos":[x,y,z+.004],"quat":q,"allow_object_contact":True}])
 gripper("close")
-execute([{"t":3.0,"pos":[x,y,z+.217],"quat":q,"allow_object_contact":True}])
-execute([{"t":2.5,"pos":[-.28,0,z+.217],"quat":q,"allow_object_contact":True}])
-execute([{"t":2.5,"pos":[-.28,0,z+.067],"quat":q,"allow_object_contact":True}])
+execute([{"t":3.0,"pos":[x,y,z+.154],"quat":q,"allow_object_contact":True}])
+execute([{"t":2.5,"pos":[-.28,0,z+.154],"quat":q,"allow_object_contact":True}])
+execute([{"t":2.5,"pos":[-.28,0,z+.004],"quat":q,"allow_object_contact":True}])
 gripper("open")
 hold(.7)
 done(True,"object placed")
@@ -181,12 +181,12 @@ q = observe()["tcp"]["quat"]
     failed = step_session(session, "remember('once only'); save_skill('identity', 'def identity(x):\\n    return x', 'saved once'); raise ValueError('intentional step error')")
     assert "intentional step error" in failed["error"]
     third = step_session(session, '''
-execute([{"t":5.0,"pos":[x,y,z+.067],"quat":q,"allow_object_contact":True}])
+execute([{"t":5.0,"pos":[x,y,z+.004],"quat":q,"allow_object_contact":True}])
 gripper("close")
 ''')
     assert third["error"] is None
     fourth = step_session(session, '''
-execute([{"t":3.0,"pos":[x,y,z+.217],"quat":q,"allow_object_contact":True}])
+execute([{"t":3.0,"pos":[x,y,z+.154],"quat":q,"allow_object_contact":True}])
 hold(1.2)
 done(True,"object lifted")
 ''')
