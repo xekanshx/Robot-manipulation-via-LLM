@@ -16,6 +16,9 @@ Python builds and steps the MuJoCo model, and the browser only draws it. You can
   an LLM agent on the Panda that writes Python against a camera-based SDK and records
   LeRobot-style episodes.
 <img width="2118" height="1108" alt="image" src="https://github.com/user-attachments/assets/9558b217-7695-439e-ac5e-11854a49ab24" />
+<img width="1997" height="960" alt="image" src="https://github.com/user-attachments/assets/69665043-b807-4fc4-a3dc-e6fe1aa83663" />
+<img width="1082" height="774" alt="image" src="https://github.com/user-attachments/assets/46876822-92cf-4375-99e4-c7792e014e38" />
+<img width="2019" height="991" alt="image" src="https://github.com/user-attachments/assets/1772860a-e012-4039-8a4e-f9cccfe38483" />
 
 ## Setup
 
