@@ -5,12 +5,16 @@ practice. Here a skill is saved only after it passes the privileged checker
 on randomized placements of its target, so a later inference command can
 call it instead of reasoning from scratch (one cheap step, not ~35 calls).
 
-Layout (repo root, tracked in git):
-    learned_skills/<name>.py   exactly one function named <name>
-    learned_skills/index.json  {name: {doc, call, task, verification, ...}}
+Skills are per robot: the same name (e.g. pick_any) can exist once per robot,
+each verified on that robot. Layout (repo root, tracked in git):
+    learned_skills/<name>.py, index.json           the Franka Panda's skills
+    learned_skills/<robot>/<name>.py, index.json   every other robot's (2026-12-11)
+    index.json = {name: {doc, call, task, verification, robot, ...}}
+The Panda's store stayed at the root so nothing had to move while other sessions
+and the app server were using it.
 
-Every drive session loads all learned skills into the interpreter, next to
-agent_memory/library.py.
+Every drive session loads its robot's learned skills into the interpreter, next
+to agent_memory/library.py.
 """
 from __future__ import annotations
 
@@ -43,38 +47,136 @@ def check_source(name: str, source: str) -> None:
         raise ValueError("source must contain exactly one function, named like the skill")
 
 
-def read_index() -> dict:
-    path = ROOT / "index.json"
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+DEFAULT_ROBOT = "franka_panda"
 
 
-def list_skills() -> list[dict]:
-    return [{"name": n, **meta} for n, meta in sorted(read_index().items())]
+class SkillRejected(Exception):
+    """A learned skill was called on an object outside its accepted measurements."""
 
 
-def library_source() -> str:
-    """All learned skills, ready to exec into the agent's namespace."""
+# Measurements a skill can limit (keys of AgentSDK.measure()) and how to print them.
+MEASURES = {"width_m": "footprint width", "length_m": "length", "height_m": "height", "mass_g": "mass"}
+
+
+def _fmt(key: str, value: float) -> str:
+    return f"{value:.0f} g" if key == "mass_g" else f"{value * 1000:.0f} mm"
+
+
+def _violations(measured: dict, limits: dict, why: dict) -> list[str]:
+    out = []
+    for bound in ("min", "max"):
+        for key, limit in (limits.get(bound) or {}).items():
+            if key not in MEASURES:
+                raise ValueError(f"unknown measurement {key!r} in skill limits")
+            value = measured.get(key)
+            if value is None:
+                out.append(f"its {MEASURES[key]} is unknown (enter it at upload)")
+            elif (value < limit) if bound == "min" else (value > limit):
+                word = "under the minimum" if bound == "min" else "over the maximum"
+                reason = why.get(f"{bound}_{key}") or why.get(key)
+                out.append(f"{MEASURES[key]} {_fmt(key, value)} is {word} {_fmt(key, limit)}"
+                           + (f" ({reason})" if reason else ""))
+    return out
+
+
+def describe_accepts(accepts: dict) -> str:
+    """One line for prompts and the UI, e.g. "mass <= 250 g, and footprint width <= 60 mm or height >= 30 mm"."""
+    def part(limits):
+        return [f"{MEASURES[k]} {'>=' if b == 'min' else '<='} {_fmt(k, v)}"
+                for b in ("min", "max") for k, v in (limits.get(b) or {}).items()]
+    parts = part(accepts)
+    if accepts.get("any_of"):
+        parts.append(" or ".join(" and ".join(part(a)) for a in accepts["any_of"]))
+    return ", and ".join(parts)
+
+
+def check_accepts(measured: dict, accepts: dict | None) -> list[str]:
+    """Why an object is outside a skill's accepted measurements; [] if it fits.
+
+    accepts = {"min": {measure: value}, "max": {measure: value},
+               "any_of": [{"min": {...}, "max": {...}}, ...],   # at least one must hold
+               "why": {measure: reason, "min_<measure>": reason, "any_of": reason}}
+    Measures are AgentSDK.measure() keys, in meters (grams for mass_g). A limit on an
+    unknown measurement (mass not entered) rejects: the skill can't be shown to fit."""
+    if not accepts:
+        return []
+    why = accepts.get("why") or {}
+    problems = _violations(measured, accepts, why)
+    alts = accepts.get("any_of") or []
+    if alts:
+        failed = [_violations(measured, alt, {}) for alt in alts]
+        if all(failed):
+            problems.append(" and ".join("; ".join(f) for f in failed)
+                            + (f" ({why['any_of']})" if why.get("any_of") else ""))
+    return problems
+
+
+def store(robot: str = DEFAULT_ROBOT) -> Path:
+    """The folder holding one robot's skill files and index.json."""
+    if not _NAME.fullmatch(robot):
+        raise ValueError(f"bad robot id {robot!r}")
+    return ROOT if robot == DEFAULT_ROBOT else ROOT / robot
+
+
+def robots() -> list[str]:
+    """Robots that have a skill store."""
+    out = [DEFAULT_ROBOT] if (ROOT / "index.json").is_file() else []
+    if ROOT.is_dir():
+        out += sorted(d.name for d in ROOT.iterdir() if d.is_dir() and (d / "index.json").is_file()
+                      and _NAME.fullmatch(d.name))
+    return out
+
+
+def read_index(robot: str = DEFAULT_ROBOT) -> dict:
+    """{name: meta} of one robot's skills."""
+    path = store(robot) / "index.json"
+    index = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    for meta in index.values():
+        meta.setdefault("robot", robot)
+    return index
+
+
+def list_skills(robot: str | None = None) -> list[dict]:
+    """One robot's skills; robot=None lists every robot's."""
+    out = []
+    for r in ([robot] if robot else robots()):
+        out += [{"name": n, **meta} for n, meta in sorted(read_index(r).items())]
+    return out
+
+
+def skill_source(name: str, robot: str = DEFAULT_ROBOT) -> str:
+    return (store(robot) / f"{name}.py").read_text(encoding="utf-8")
+
+
+def library_source(robot: str = DEFAULT_ROBOT) -> str:
+    """One robot's learned skills, ready to exec into the agent's namespace."""
     parts = []
-    for name, meta in sorted(read_index().items()):
-        path = ROOT / f"{name}.py"
+    for name, meta in sorted(read_index(robot).items()):
+        path = store(robot) / f"{name}.py"
         if path.is_file():
             parts.append(f"# learned skill: {meta.get('doc', '')}\n{path.read_text(encoding='utf-8').rstrip()}\n")
+            if meta.get("accepts"):  # refuse objects outside its measured limits before moving
+                parts.append(f"{name} = skill_gate({name}, {name!r}, {robot!r}, {meta['accepts']!r})\n")
     return "\n".join(parts)
 
 
 def save(name: str, source: str, doc: str, call: str, task: str, verification: dict,
-         learned_from: str | None = None) -> dict:
+         learned_from: str | None = None, robot: str = DEFAULT_ROBOT, accepts: dict | None = None) -> dict:
     check_source(name, source)
     if verification["pass_rate"] < MIN_PASS_RATE:
         raise ValueError(f"verification pass rate {verification['pass_rate']:.0%} is below "
                          f"{MIN_PASS_RATE:.0%}; not saving")
-    ROOT.mkdir(parents=True, exist_ok=True)
-    (ROOT / f"{name}.py").write_text(source.rstrip() + "\n", encoding="utf-8")
-    index = read_index()
+    folder = store(robot)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{name}.py").write_text(source.rstrip() + "\n", encoding="utf-8")
+    index = read_index(robot)
     index[name] = {"doc": doc, "call": call, "task": task, "verification": verification,
                    "learned_from": learned_from,
-                   "saved_at": datetime.now(timezone.utc).isoformat()}
-    (ROOT / "index.json").write_text(json.dumps(index, indent=2), encoding="utf-8")
+                   "saved_at": datetime.now(timezone.utc).isoformat(), "robot": robot}
+    if accepts:
+        check_accepts({k: 0.0 for k in MEASURES}, accepts)  # unknown measurement names raise
+        index[name]["accepts"] = accepts
+    (folder / "index.json").write_text(json.dumps(index, indent=2), encoding="utf-8")
     return index[name]
 
 
@@ -128,7 +230,7 @@ def randomized_bench(bench: list[dict], target_iid: str, rng: random.Random,
     return out, offset
 
 
-def settled_copy(bench: list[dict]) -> list[dict]:
+def settled_copy(bench: list[dict], robot: str = DEFAULT_ROBOT) -> list[dict]:
     """A copy of the bench where instances never dropped in the browser get
     the pose the sim settles them to (the same settle every episode runs)."""
     if all(i.get("settled") for i in bench):
@@ -137,7 +239,7 @@ def settled_copy(bench: list[dict]) -> list[dict]:
     from llm_policy_maker.bench import body_name
 
     out = copy.deepcopy(bench)
-    env = AgentEnv(bench=out)
+    env = AgentEnv(bench=out, robot_id=robot)
     try:
         m, d = env.model, env.data
         for inst in out:
@@ -163,7 +265,8 @@ def _reach(robot_id: str = "franka_panda", scene_id: str = "upload_bench", margi
 
 def verify(source: str, call: str, bench: list[dict], target_iid: str, *, task_id: str = "lift",
            trials: int = 10, seed: int = 0, max_sim_seconds: float = 30.0,
-           include_original: bool = True, receiver_iid: str | None = None) -> dict:
+           include_original: bool = True, receiver_iid: str | None = None,
+           robot: str = DEFAULT_ROBOT) -> dict:
     """Run `call` (e.g. "pick_up('cube')") with the candidate skill defined,
     on the original table and on randomized placements of the target; the
     privileged checker labels each run. No LLM is involved.
@@ -178,19 +281,19 @@ def verify(source: str, call: str, bench: list[dict], target_iid: str, *, task_i
         raise ValueError("a skill needs a checkable task (lift, place_at or place_on)")
     task = make_task(task_id, receiver_iid=receiver_iid)
     rng = random.Random(seed)
-    library = library_source() + "\n" + source
+    library = library_source(robot) + "\n" + source
     runs = []
     movers = (target_iid,) + ((receiver_iid,) if task_id == "place_on" else ())
     if not all(next(i for i in bench if i["iid"] == m).get("settled") for m in movers):
-        bench = settled_copy(bench)
-    also, reach = (movers[1:], _reach()) if task_id == "place_on" else ((), None)
+        bench = settled_copy(bench, robot)
+    also, reach = (movers[1:], _reach(robot)) if task_id == "place_on" else ((), None)
     layouts = ([(bench, {"dx_m": 0, "dy_m": 0, "yaw_deg": 0})] if include_original else [])
     while len(layouts) < trials:
         layouts.append(randomized_bench(bench, target_iid, rng, also=also, reach=reach))
     for layout, offset in layouts:
         env = AgentEnv(bench=layout, target_iid=target_iid, max_sim_seconds=max_sim_seconds,
                        recorder_hook=lambda e, s, a: record_task_state(e),
-                       target_xy=task.params.get("target_xy"))
+                       target_xy=task.params.get("target_xy"), robot_id=robot)
         try:
             env.contact_history, env.place_history, env.rest_history = [], [], []
             sdk = AgentSDK(env, memory_writes=False, capture_images=False)

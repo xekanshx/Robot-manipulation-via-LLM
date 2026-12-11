@@ -1,4 +1,4 @@
-"""Panda physics session with fixed RGB/depth/segmentation cameras."""
+"""Robot physics session with fixed RGB/depth/segmentation cameras (any robot with a binding)."""
 from __future__ import annotations
 
 import time
@@ -19,9 +19,9 @@ CAMERAS = {
 WRIST_CAMERA_POS = (0.0, 0.0, 0.035)
 CAMERA_FOVY = 55.0
 CONTROL_HZ = 20
-ROBOT_ID = "franka_panda"
+ROBOT_ID = "franka_panda"  # the default robot
 PROFILE = profiles.get(ROBOT_ID)
-# The TCP is the finger-pad centre (2026-12-10; was 4 cm below the hand, 63 mm above the pads).
+# The Panda's TCP is the finger-pad centre (2026-12-10; was 4 cm below the hand, 63 mm above the pads).
 TCP_LOCAL = PROFILE.tcp_local
 # Before the first observation the table runs with the robot held still until
 # every movable object is at rest (an unstable pose shows up here, not mid-task).
@@ -43,12 +43,27 @@ def _look_quat(eye, target):
     return quat.tolist()
 
 
+def entered_mass_g(inst: dict) -> float | None:
+    """A bench instance's mass as the user entered it: the placement override, else the
+    upload's mass scaled with the placement size (uploads.placement_mass, in grams)."""
+    p = inst["placement"]
+    if p.get("mass_g") is not None:
+        return float(p["mass_g"])
+    try:
+        meta = read_object(inst["object_id"])
+    except Exception:  # noqa: BLE001 - an object without metadata has no entered mass
+        return None
+    return float(meta["mass_g"]) * (float(p["size_mm"]) / float(meta["longest_mm"])) ** 3
+
+
 class AgentEnv:
     def __init__(self, object_id: str | None = None, *, resolution=(640, 480), video_resolution=(256, 256),
                  max_sim_seconds=30.0, recorder_hook: Callable | None = None,
                  target_xy: tuple[float, float] | None = None,
-                 bench: list[dict] | None = None, target_iid: str | None = None):
-        """Either one legacy object (`object_id`, body uploaded_<id12>) or the
+                 bench: list[dict] | None = None, target_iid: str | None = None,
+                 robot_id: str = ROBOT_ID):
+        """`robot_id`: any robot with an agent binding (agent/bindings.py).
+        Either one legacy object (`object_id`, body uploaded_<id12>) or the
         saved upload-bench layout (`bench` instances, bodies bench_<iid>).
         `target_iid` names the bench object the privileged checker watches;
         without it (a free-form command) there is no tracked object."""
@@ -59,12 +74,18 @@ class AgentEnv:
         self.video_resolution = tuple(video_resolution)
         self.max_sim_seconds = float(max_sim_seconds)
         self.recorder_hook = recorder_hook
+        self.robot_id = robot_id
+        from .bindings import BINDINGS
+        if robot_id not in BINDINGS:
+            raise ValueError(f"no agent SDK binding for robot {robot_id!r}")
+        wrist = BINDINGS[robot_id].wrist_camera
 
         def add_cameras(spec):
             for name, (eye, target) in CAMERAS.items():
                 spec.worldbody.add_camera(name=name, pos=eye, quat=_look_quat(eye, target), fovy=CAMERA_FOVY)
-            spec.body("panda_hand").add_camera(name="cam_wrist", pos=WRIST_CAMERA_POS,
-                                                quat=[0, 1, 0, 0], fovy=CAMERA_FOVY)
+            if wrist is not None:
+                spec.body(wrist[0]).add_camera(name="cam_wrist", pos=list(wrist[1]),
+                                               quat=list(wrist[2]), fovy=CAMERA_FOVY)
             if target_xy is not None:
                 spec.worldbody.add_geom(name="agent_target", type=mujoco.mjtGeom.mjGEOM_CYLINDER,
                     pos=[*target_xy, 0.751], size=[0.02, 0.001, 0],
@@ -73,24 +94,32 @@ class AgentEnv:
             spec.visual.global_.offheight = max(480, *self.resolution, *self.video_resolution)
 
         if bench is None:
-            self.model, self.data, self.spec = build("franka_panda", "upload_bench", object_id, add_cameras)
-            object_names = {f"uploaded_{object_id[:12]}": read_object(object_id)["name"]}
+            self.model, self.data, self.spec = build(robot_id, "upload_bench", object_id, add_cameras)
+            meta = read_object(object_id)
+            object_names = {f"uploaded_{object_id[:12]}": meta["name"]}
+            object_mass_g = {f"uploaded_{object_id[:12]}": float(meta["mass_g"])}
             target_body = f"uploaded_{object_id[:12]}"
         else:
-            self.model, self.data, self.spec = build("franka_panda", "upload_bench", None, add_cameras,
+            self.model, self.data, self.spec = build(robot_id, "upload_bench", None, add_cameras,
                                                      bench=bench)
             names = display_names(bench)
             object_names = {body_name(inst["iid"]): names[inst["iid"]] for inst in bench}
+            object_mass_g = {body_name(inst["iid"]): entered_mass_g(inst) for inst in bench}
             target_body = body_name(target_iid) if target_iid else None
         # Movable objects on the table: body name -> name shown to the agent.
         self.object_names = object_names
+        # The mass the user entered at upload (or the per-placement override), in grams. Cameras
+        # can't weigh things; skill limits (learned_skills.check_accepts) use this number.
+        self.object_mass_g = object_mass_g
         self.object_bodies = [self.model.body(n).id for n in object_names]
-        self.camera_names = tuple(CAMERAS) + ("cam_wrist",)
+        self.camera_names = tuple(CAMERAS) + (("cam_wrist",) if wrist is not None else ())
         self._renderers = {}
-        self.joints = [self.model.joint(f"panda_joint{i}").qposadr[0] for i in range(1, 8)]
-        self.grip_joints = [self.model.joint(f"panda_finger_joint{i}").qposadr[0] for i in (1, 2)]
+        from .bindings import make_binding
+        self.binding = make_binding(robot_id, self.model, self.data)
+        if hasattr(self.binding, "set_targets"):
+            self.binding.set_targets(self.object_bodies)
         self.object_body = self.model.body(target_body).id if target_body else None
-        self.hand_body = self.model.body("panda_hand").id
+        self.binding.prepare(self.data)
         self.settle_report = self._settle()
         # Every movable object's resting orientation (checkers: did it tip?).
         self.initial_quats = {b: self.data.xquat[b].copy() for b in self.object_bodies}
@@ -193,18 +222,25 @@ class AgentEnv:
             raise ValueError("frame must be world or camera")
         return points
 
+    @property
+    def joints(self):
+        """qpos addresses of the active arm's joints."""
+        return self.binding.arm_qadr
+
     def state(self):
-        return np.array([*self.data.qpos[self.joints], sum(self.data.qpos[self.grip_joints])], dtype=np.float32)
+        return self.binding.state(self.data)
 
     def tick(self, arm_targets=None, grip_ctrl=None):
         if self.remaining < 1 / CONTROL_HZ - 1e-8:
             raise RuntimeError("budget exhausted")
+        b = self.binding
         if arm_targets is not None:
-            self.data.ctrl[:7] = arm_targets
+            self.data.ctrl[b.arm_act] = arm_targets
         if grip_ctrl is not None:
-            self.data.ctrl[7] = grip_ctrl
-        action = np.array([*self.data.ctrl[:7], self.data.ctrl[7] / 255 * 0.08], dtype=np.float32)
+            b.apply_grip(self.data, grip_ctrl)
+        action = b.action(self.data)
         for _ in range(round(1 / CONTROL_HZ / self.model.opt.timestep)):
+            b.substep(self.data)
             mujoco.mj_step(self.model, self.data)
         self.ticks += 1
         if self.recorder_hook:

@@ -1,0 +1,21 @@
+{
+  "max": {
+    "mass_g": 250
+  },
+  "any_of": [
+    {
+      "max": {
+        "width_m": 0.06
+      }
+    },
+    {
+      "min": {
+        "height_m": 0.03
+      }
+    }
+  ],
+  "why": {
+    "mass_g": "SO-101 payload taken as 250 g (a guess, see profiles.py); hammer 900 g and bottle 350 g failed 0/5",
+    "any_of": "too wide for the 60 mm jaw and too flat to pinch an edge; disc 67x12 mm and phone 74x8 mm failed 0/5"
+  }
+}

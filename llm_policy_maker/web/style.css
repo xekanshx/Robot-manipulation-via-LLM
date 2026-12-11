@@ -291,9 +291,11 @@ body.sidebar-ready #infer-panel[hidden] { transition: margin-left var(--slide), 
 .chat-log[hidden], #skill-list[hidden] { display: none; }
 #skill-list { display: flex; flex-direction: column; gap: 6px; }
 #skill-list .skills-head { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
-#skill-list .skill { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); font-size: 12px; }
-#skill-list .skill code { color: var(--text); font-size: 12px; }
-#skill-list .skill .skill-meta { color: var(--muted); margin-top: 2px; }
+#skill-list .skill { border-radius: 8px; border: 1px solid var(--border); background: var(--card); font-size: 12px; }
+#skill-list .skill summary { padding: 7px 10px; cursor: pointer; font-family: ui-monospace, Consolas, monospace; color: var(--text); }
+#skill-list .skill .skill-doc { margin: 0; padding: 0 10px 4px; color: var(--text); line-height: 1.4; }
+#skill-list .skill code { color: var(--text); font-size: 11px; }
+#skill-list .skill .skill-meta { color: var(--muted); padding: 0 10px 8px; }
 #skill-list .skills-empty { color: var(--muted); font-size: 12px; }
 .agent-pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
 .agent-pill.live { color: #66d6a2; border-color: rgba(102, 214, 162, 0.4); }

@@ -10,6 +10,7 @@ import traceback
 import numpy as np
 
 from .sdk import MotionRefused
+from llm_policy_maker.learned_skills import SkillRejected
 
 
 class Interpreter:
@@ -17,7 +18,8 @@ class Interpreter:
         self.sdk = sdk
         self.stdout_limit = stdout_limit
         self.wall_limit = wall_limit
-        self.namespace = {"np": np, "MotionRefused": MotionRefused, **sdk.namespace()}
+        self.namespace = {"np": np, "MotionRefused": MotionRefused, "SkillRejected": SkillRejected,
+                          "skill_gate": sdk.skill_gate, **sdk.namespace()}
         library = sdk.memory_dir / "library.py"
         if library_source is None and library.exists():
             library_source = library.read_text(encoding="utf-8")
@@ -42,6 +44,8 @@ class Interpreter:
                 exec(compile(code, "<agent>", "exec"), self.namespace)
         except MotionRefused as exc:
             error = f"MotionRefused: {exc}"
+        except SkillRejected as exc:
+            error = f"SkillRejected: {exc}"
         except BaseException:
             error = traceback.format_exc()
         finally:

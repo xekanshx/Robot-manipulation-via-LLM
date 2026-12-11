@@ -73,6 +73,18 @@ def _tilt_deg(q0, q) -> float:
     return float(np.degrees(np.arccos(np.clip(np.dot(rot0.reshape(3, 3)[:, 2], rot.reshape(3, 3)[:, 2]), -1, 1))))
 
 
+def _is_robot(env, name: str) -> bool:
+    """The robot's own bodies (agent/bindings.py); an env without a binding is the Panda."""
+    b = getattr(env, "binding", None)
+    return b.is_robot(name) if b is not None else name.startswith("panda_")
+
+
+def _is_finger(env, name: str) -> bool:
+    """Bodies that hold an object: Panda fingers, SO-101 jaws, Shadow hand digits/palm."""
+    b = getattr(env, "binding", None)
+    return b.is_finger(name) if b is not None else (name.startswith("panda_") and "finger" in name)
+
+
 def _touching(env, body) -> set[str]:
     m, d = env.model, env.data
     out = set()
@@ -94,7 +106,7 @@ def _check_place_on(env, receiver_iid):
     touching = _touching(env, body)
     on_receiver = env.model.body(receiver).name in touching
     on_table = bool(touching & {"table", "floor", "world"})
-    gripper = any(b.startswith("panda_") for b in touching)
+    gripper = any(_is_robot(env, b) for b in touching)
     q0 = env.initial_quats[receiver]
     receiver_tilt = _tilt_deg(q0, env.data.xquat[receiver])
     history = getattr(env, "rest_history", [])
@@ -122,7 +134,7 @@ def _check_place_on(env, receiver_iid):
 def contact_with_gripper(env):
     for c in env.data.contact:
         bodies = [env.model.body(env.model.geom_bodyid[g]).name for g in (c.geom1, c.geom2)]
-        if env.model.body(env.object_body).name in bodies and any(b.startswith("panda_") and "finger" in b for b in bodies):
+        if env.model.body(env.object_body).name in bodies and any(_is_finger(env, b) for b in bodies):
             return True
     return False
 

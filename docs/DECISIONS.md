@@ -307,3 +307,38 @@ Dated log; the user owns structural decisions (see the `smartwork` skill). Newes
   (needs failures on similar shapes first). Flat objects wider than the gripper (book) need a
   separate push-to-edge skill: the robot-side table edge is too close to the base for a sideways
   hand; the far side edges reach only with a ~50° tilted hand.
+- 2026-12-11 (user): **learned skills are per robot.** The Learn new skill panel shows only the
+  selected robot's skills (today: Franka Panda only), names only, description on click. (Claude)
+  Stored as a `robot` field on each `learned_skills/index.json` entry rather than per-robot folders,
+  so existing paths and the agent loader stay unchanged.
+
+- 2026-12-11 (user): **`pick_any` for every robot**, built by Claude directly this session (no Codex layer, this
+  session only). User chose: generalise the SDK with per-robot bindings behind the same API (not separate
+  per-robot SDKs); the same skill name per robot (store keyed by robot + name); the Shadow Hand grasp reuses
+  `shadow_pick_place`'s side grasp; on two-handed robots the nearer hand picks.
+  (Claude, to confirm) Store: `learned_skills/<robot>/` folders for non-Panda robots while the Panda stays at the
+  root, so no migration (supersedes the earlier "robot field only" layout, which could not hold one name per
+  robot). SO-101 jaw retuned and grip at stall torque; thin objects (<13 mm) capped at 20 N. Start poses
+  `SO101_HOME` and `G1_READY` (the G1's hanging hands sit below the table top). All four Shadow fingers grip
+  (a tucked pinky hit its own palm or the object). Hands get top grasps as well as the side grasp.
+  `check_collision` ignores finger-finger contacts that already touch; joint-limit margin is per robot
+  (palm-down Shadow needs exactly ±π); the Shadow base IK uses the current, load-deflected wrist. Skills are
+  **not saved**: SO-101 27/55, Shadow 22/55, G1 5/15, all below the 80% rule. Alternatives left to the user.
+- 2026-12-11 (user): **skills reject objects outside their measured limits.** Each skill's limits are stored
+  as data in its index.json entry (`accepts`), not checked inside each skill's code. The pipeline measures the object
+  from the cameras and raises `SkillRejected` before anything moves; the verifier/eval tests only accepted
+  objects. Mass = the mass entered at upload (not size-only, not estimated from volume). Numbers = hardware
+  limits tightened by eval results, each with a written reason. (Claude) Footprint measurements, not
+  per-height slices (partial camera views halve a round slice); an `any_of` rule for "too wide but tall enough
+  to pinch a rim" (SO-101 mug 5/5); unknown mass rejects; drafts keep limits in `<skill>.accepts.json` until
+  saved; G1 copies the Shadow Hand's limits (same hands). Results: Shadow Hand x2 `pick_any` 22/25 (88%) on
+  accepted objects, **saved**; SO-101 27/35 (77%), still a draft (not tightened further to reach 80%: its
+  misses on the cylinder, glass and tube are skill weaknesses, not hardware limits); G1 unchanged 5/15; Panda
+  `pick_any` got limits (rejects the book), its 11-object results unchanged.
+
+- **2026-12-11 — Shadow Hand pinch grip as a new gripper mode (user).** From a Learn command ("learn a new grip
+  for shadow hands called the pinch grip which only uses thumb and index finger to pick up small objects like
+  the spoon"). The hand SDK had only whole-hand modes, so the session could not learn it live. Alternatives:
+  a new `gripper('pinch')` mode (thumb + FF close, other fingers tucked, own fingertip grasp point) vs.
+  per-finger joint control in the SDK vs. not now. User chose `gripper('pinch')`, and to fold the Shadow
+  Hand ball grasp fix (sphere 3/5 in `pick_any`) into the same Codex job. Brief: `.claude/plans/shadow_pinch_and_ball.md`.

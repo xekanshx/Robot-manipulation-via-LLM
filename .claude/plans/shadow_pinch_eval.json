@@ -1,0 +1,338 @@
+{
+  "spoon": {
+    "passed": 0,
+    "trials": 5,
+    "runs": [
+      {
+        "dx_m": 0,
+        "dy_m": 0,
+        "yaw_deg": 0,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for spoon: thumb and index missed, collision predicted with table by right_rh_ffproximal, collision predicted with table by right_rh_ffproximal",
+        "log": [],
+        "sim_s": 14.0
+      },
+      {
+        "dx_m": 0.0551,
+        "dy_m": 0.0413,
+        "yaw_deg": -14.3,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for spoon: thumb and index missed, unreachable target [-0.22582653230855002, 0.009481839715435272, 1.0] (error 0.039 m), unreachable target [-0.22582653230855002, 0.009481839715435272, 0.8309471512172535] (error 0.039 m)",
+        "log": [],
+        "sim_s": 14.0
+      },
+      {
+        "dx_m": -0.0386,
+        "dy_m": 0.0018,
+        "yaw_deg": -17.1,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for spoon: thumb and index missed, collision predicted with table by right_rh_ffproximal, collision predicted with table by right_rh_ffmiddle",
+        "log": [],
+        "sim_s": 14.0
+      },
+      {
+        "dx_m": 0.0454,
+        "dy_m": -0.0315,
+        "yaw_deg": -4.2,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "MotionRefused: collision predicted with self (right_rh_ffdistal, right_rh_thdistal)",
+        "log": [],
+        "sim_s": 13.0
+      },
+      {
+        "dx_m": 0.0133,
+        "dy_m": 0.0653,
+        "yaw_deg": 0.8,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for spoon: thumb and index missed, collision predicted with table by left_lh_ffproximal, collision predicted with table by left_lh_ffproximal",
+        "log": [],
+        "sim_s": 14.0
+      }
+    ]
+  },
+  "fork": {
+    "passed": 0,
+    "trials": 5,
+    "runs": [
+      {
+        "dx_m": 0,
+        "dy_m": 0,
+        "yaw_deg": 0,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for fork: thumb and index missed, collision predicted with table by left_lh_ffproximal, collision predicted with table by left_lh_ffmiddle",
+        "log": [],
+        "sim_s": 14.0
+      },
+      {
+        "dx_m": 0.0551,
+        "dy_m": 0.0413,
+        "yaw_deg": -14.3,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for fork: thumb and index missed, unreachable target [-0.21970842959376374, 0.04341564043386242, 1.0] (error 0.038 m), unreachable target [-0.21970842959376374, 0.04341564043386242, 0.8309471020680799] (error 0.038 m)",
+        "log": [],
+        "sim_s": 14.0
+      },
+      {
+        "dx_m": -0.0386,
+        "dy_m": 0.0018,
+        "yaw_deg": -17.1,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "MotionRefused: collision predicted with self (left_lh_ffdistal, left_lh_thdistal)",
+        "log": [],
+        "sim_s": 13.0
+      },
+      {
+        "dx_m": 0.0454,
+        "dy_m": -0.0315,
+        "yaw_deg": -4.2,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for fork: thumb and index missed, collision predicted with table by right_rh_ffproximal, collision predicted with table by right_rh_ffproximal",
+        "log": [],
+        "sim_s": 14.0
+      },
+      {
+        "dx_m": 0.0133,
+        "dy_m": 0.0653,
+        "yaw_deg": 0.8,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for fork: thumb and index missed, collision predicted with table by left_lh_ffproximal, collision predicted with table by left_lh_ffproximal",
+        "log": [],
+        "sim_s": 14.0
+      }
+    ]
+  },
+  "phone": {
+    "passed": 0,
+    "trials": 5,
+    "runs": [
+      {
+        "dx_m": 0,
+        "dy_m": 0,
+        "yaw_deg": 0,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for phone: unreachable target [-0.32083119440619823, 0.025353499417415094, 1.0] (error 0.091 m), unreachable target [-0.32083119440619823, 0.025353499417415094, 0.8309484755910197] (error 0.091 m), thumb and index missed",
+        "log": [],
+        "sim_s": 14.0
+      },
+      {
+        "dx_m": 0.0551,
+        "dy_m": 0.0413,
+        "yaw_deg": -14.3,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for phone: unreachable target [-0.29128322681176344, 0.026829391035072325, 1.0] (error 0.111 m), unreachable target [-0.29128322681176344, 0.026829391035072325, 0.8309489280465776] (error 0.111 m), thumb and index missed",
+        "log": [],
+        "sim_s": 14.0
+      },
+      {
+        "dx_m": -0.0386,
+        "dy_m": 0.0018,
+        "yaw_deg": -17.1,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for phone: thumb and index missed, collision predicted with table by left_lh_ffproximal, collision predicted with table by left_lh_ffproximal",
+        "log": [],
+        "sim_s": 14.0
+      },
+      {
+        "dx_m": 0.0454,
+        "dy_m": -0.0315,
+        "yaw_deg": -4.2,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for phone: unreachable target [-0.29214898718475363, -0.0026612882422118074, 1.0] (error 0.120 m), unreachable target [-0.29214898718475363, -0.0026612882422118074, 0.8309489410605848] (error 0.120 m), thumb and index missed",
+        "log": [],
+        "sim_s": 14.0
+      },
+      {
+        "dx_m": 0.0133,
+        "dy_m": 0.0653,
+        "yaw_deg": 0.8,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for phone: unreachable target [-0.32725277150037296, 0.04199314777863833, 1.0] (error 0.084 m), unreachable target [-0.32725277150037296, 0.04199314777863833, 0.830948859251327] (error 0.084 m), thumb and index missed",
+        "log": [],
+        "sim_s": 14.0
+      }
+    ]
+  },
+  "disc": {
+    "passed": 0,
+    "trials": 5,
+    "runs": [
+      {
+        "dx_m": 0,
+        "dy_m": 0,
+        "yaw_deg": 0,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for disc: thumb and index missed, collision predicted with table by left_lh_ffmiddle, collision predicted with bench_e0a1b2c3 by left_lh_rfproximal",
+        "log": [],
+        "sim_s": 14.0
+      },
+      {
+        "dx_m": 0.0551,
+        "dy_m": 0.0413,
+        "yaw_deg": -14.3,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for disc: thumb and index missed, collision predicted with table by left_lh_ffproximal, collision predicted with bench_e0a1b2c3 by left_lh_ffmiddle",
+        "log": [],
+        "sim_s": 14.0
+      },
+      {
+        "dx_m": -0.0386,
+        "dy_m": 0.0018,
+        "yaw_deg": -17.1,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for disc: thumb and index missed, collision predicted with table by right_rh_ffproximal, collision predicted with bench_e0a1b2c3 by right_rh_rfproximal",
+        "log": [],
+        "sim_s": 14.0
+      },
+      {
+        "dx_m": 0.0454,
+        "dy_m": -0.0315,
+        "yaw_deg": -4.2,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for disc: thumb and index missed, collision predicted with table by right_rh_ffproximal, collision predicted with bench_e0a1b2c3 by right_rh_lfproximal",
+        "log": [],
+        "sim_s": 14.0
+      },
+      {
+        "dx_m": 0.0133,
+        "dy_m": 0.0653,
+        "yaw_deg": 0.8,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for disc: thumb and index missed, collision predicted with table by left_lh_ffmiddle, collision predicted with bench_e0a1b2c3 by left_lh_ffmiddle",
+        "log": [],
+        "sim_s": 14.0
+      }
+    ]
+  },
+  "thin_tube": {
+    "passed": 0,
+    "trials": 5,
+    "runs": [
+      {
+        "dx_m": 0,
+        "dy_m": 0,
+        "yaw_deg": 0,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for thin_tube: collision predicted with bench_e0a1b2c3 by right_rh_ffdistal, collision predicted with bench_e0a1b2c3 by right_rh_ffdistal, collision predicted with bench_e0a1b2c3 by right_rh_ffdistal, collision predicted with self (left_lh_lfproximal, right_rh_forearm)",
+        "log": [],
+        "sim_s": 0.6
+      },
+      {
+        "dx_m": 0.0551,
+        "dy_m": 0.0413,
+        "yaw_deg": -14.3,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for thin_tube: collision predicted with bench_e0a1b2c3 by left_lh_ffdistal, collision predicted with bench_e0a1b2c3 by left_lh_ffdistal, unreachable target [-0.22347303927056514, 0.024807887755345856, 1.0] (error 0.032 m), unreachable target [-0.22347303927056514, 0.024807887755345856, 0.885674525315461] (error 0.032 m)",
+        "log": [],
+        "sim_s": 0.6
+      },
+      {
+        "dx_m": -0.0386,
+        "dy_m": 0.0018,
+        "yaw_deg": -17.1,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for thin_tube: collision predicted with bench_e0a1b2c3 by right_rh_ffdistal, collision predicted with bench_e0a1b2c3 by right_rh_ffdistal, collision predicted with bench_e0a1b2c3 by right_rh_ffdistal, collision predicted with self (left_lh_lfmetacarpal, right_rh_forearm)",
+        "log": [],
+        "sim_s": 0.6
+      },
+      {
+        "dx_m": 0.0454,
+        "dy_m": -0.0315,
+        "yaw_deg": -4.2,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for thin_tube: collision predicted with bench_e0a1b2c3 by right_rh_ffdistal, collision predicted with bench_e0a1b2c3 by right_rh_ffdistal, collision predicted with bench_e0a1b2c3 by right_rh_ffdistal, collision predicted with bench_e0a1b2c3 by right_rh_ffdistal",
+        "log": [],
+        "sim_s": 0.6
+      },
+      {
+        "dx_m": 0.0133,
+        "dy_m": 0.0653,
+        "yaw_deg": 0.8,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for thin_tube: collision predicted with bench_e0a1b2c3 by left_lh_ffdistal, collision predicted with bench_e0a1b2c3 by left_lh_ffdistal, collision predicted with bench_e0a1b2c3 by left_lh_ffdistal, collision predicted with bench_e0a1b2c3 by left_lh_ffdistal",
+        "log": [],
+        "sim_s": 0.6
+      }
+    ]
+  },
+  "mouse": {
+    "passed": 0,
+    "trials": 5,
+    "runs": [
+      {
+        "dx_m": 0,
+        "dy_m": 0,
+        "yaw_deg": 0,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for mouse: unreachable target [-0.32678243386584754, 0.025637530322773237, 1.0] (error 0.085 m), unreachable target [-0.32678243386584754, 0.025637530322773237, 0.8477977912486756] (error 0.085 m), collision predicted with bench_e0a1b2c3 by right_rh_ffmiddle, collision predicted with bench_e0a1b2c3 by right_rh_ffmiddle",
+        "log": [],
+        "sim_s": 0.6
+      },
+      {
+        "dx_m": 0.0551,
+        "dy_m": 0.0413,
+        "yaw_deg": -14.3,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for mouse: unreachable target [-0.2866576082772847, 0.02551931449944004, 1.0] (error 0.111 m), unreachable target [-0.2866576082772847, 0.02551931449944004, 0.8465025624657028] (error 0.111 m), collision predicted with bench_e0a1b2c3 by left_lh_ffmiddle, collision predicted with bench_e0a1b2c3 by left_lh_ffmiddle",
+        "log": [],
+        "sim_s": 0.6
+      },
+      {
+        "dx_m": -0.0386,
+        "dy_m": 0.0018,
+        "yaw_deg": -17.1,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for mouse: unreachable target [-0.31137765084722013, 0.016239148853419177, 1.0] (error 0.071 m), unreachable target [-0.31137765084722013, 0.016239148853419177, 0.8471043999878944] (error 0.071 m), collision predicted with bench_e0a1b2c3 by right_rh_ffdistal, collision predicted with bench_e0a1b2c3 by right_rh_ffdistal",
+        "log": [],
+        "sim_s": 0.6
+      },
+      {
+        "dx_m": 0.0454,
+        "dy_m": -0.0315,
+        "yaw_deg": -4.2,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for mouse: unreachable target [-0.2869093218326731, -0.0035823231200289227, 1.0] (error 0.125 m), unreachable target [-0.2869093218326731, -0.0035823231200289227, 0.8464573675043976] (error 0.125 m), collision predicted with bench_e0a1b2c3 by right_rh_ffmiddle, collision predicted with bench_e0a1b2c3 by right_rh_ffmiddle",
+        "log": [],
+        "sim_s": 0.6
+      },
+      {
+        "dx_m": 0.0133,
+        "dy_m": 0.0653,
+        "yaw_deg": 0.8,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for mouse: unreachable target [-0.31908923825811497, 0.03916359605663924, 1.0] (error 0.093 m), unreachable target [-0.31908923825811497, 0.03916359605663924, 0.8469436168253] (error 0.093 m), collision predicted with bench_e0a1b2c3 by left_lh_ffmiddle, collision predicted with bench_e0a1b2c3 by left_lh_ffmiddle",
+        "log": [],
+        "sim_s": 0.6
+      }
+    ]
+  }
+}

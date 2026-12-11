@@ -1,0 +1,282 @@
+{
+  "agent_box": {
+    "passed": 5,
+    "trials": 5,
+    "runs": [
+      {
+        "dx_m": 0,
+        "dy_m": 0,
+        "yaw_deg": 0,
+        "success": true,
+        "reason": "lift held in gripper",
+        "error": null,
+        "log": [],
+        "sim_s": 15.8
+      },
+      {
+        "dx_m": 0.0551,
+        "dy_m": 0.0413,
+        "yaw_deg": -14.3,
+        "success": true,
+        "reason": "lift held in gripper",
+        "error": null,
+        "log": [],
+        "sim_s": 15.8
+      },
+      {
+        "dx_m": -0.0386,
+        "dy_m": 0.0018,
+        "yaw_deg": -17.1,
+        "success": true,
+        "reason": "lift held in gripper",
+        "error": null,
+        "log": [],
+        "sim_s": 15.8
+      },
+      {
+        "dx_m": 0.0454,
+        "dy_m": -0.0315,
+        "yaw_deg": -4.2,
+        "success": true,
+        "reason": "lift held in gripper",
+        "error": null,
+        "log": [],
+        "sim_s": 15.8
+      },
+      {
+        "dx_m": 0.0133,
+        "dy_m": 0.0653,
+        "yaw_deg": 0.8,
+        "success": true,
+        "reason": "lift held in gripper",
+        "error": null,
+        "log": [],
+        "sim_s": 15.8
+      }
+    ]
+  },
+  "mug": {
+    "passed": 4,
+    "trials": 5,
+    "runs": [
+      {
+        "dx_m": 0,
+        "dy_m": 0,
+        "yaw_deg": 0,
+        "success": true,
+        "reason": "lift held in gripper",
+        "error": null,
+        "log": [],
+        "sim_s": 15.8
+      },
+      {
+        "dx_m": 0.0551,
+        "dy_m": 0.0413,
+        "yaw_deg": -14.3,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: could not pick up mug after 3 tries (dropped, slipped, slipped)",
+        "log": [],
+        "sim_s": 52.4
+      },
+      {
+        "dx_m": -0.0386,
+        "dy_m": 0.0018,
+        "yaw_deg": -17.1,
+        "success": true,
+        "reason": "lift held in gripper",
+        "error": null,
+        "log": [],
+        "sim_s": 39.6
+      },
+      {
+        "dx_m": 0.0454,
+        "dy_m": -0.0315,
+        "yaw_deg": -4.2,
+        "success": true,
+        "reason": "lift held in gripper",
+        "error": null,
+        "log": [],
+        "sim_s": 39.6
+      },
+      {
+        "dx_m": 0.0133,
+        "dy_m": 0.0653,
+        "yaw_deg": 0.8,
+        "success": true,
+        "reason": "lift held in gripper",
+        "error": null,
+        "log": [],
+        "sim_s": 39.6
+      }
+    ]
+  },
+  "sphere": {
+    "passed": 5,
+    "trials": 5,
+    "runs": [
+      {
+        "dx_m": 0,
+        "dy_m": 0,
+        "yaw_deg": 0,
+        "success": true,
+        "reason": "lift held in gripper",
+        "error": null,
+        "log": [],
+        "sim_s": 25.9
+      },
+      {
+        "dx_m": 0.0551,
+        "dy_m": 0.0413,
+        "yaw_deg": -14.3,
+        "success": true,
+        "reason": "lift held in gripper",
+        "error": null,
+        "log": [],
+        "sim_s": 36.0
+      },
+      {
+        "dx_m": -0.0386,
+        "dy_m": 0.0018,
+        "yaw_deg": -17.1,
+        "success": true,
+        "reason": "lift held in gripper",
+        "error": null,
+        "log": [],
+        "sim_s": 25.9
+      },
+      {
+        "dx_m": 0.0454,
+        "dy_m": -0.0315,
+        "yaw_deg": -4.2,
+        "success": true,
+        "reason": "lift held in gripper",
+        "error": "RuntimeError: could not pick up sphere after 4 tries (dropped, missed, missed, missed)",
+        "log": [],
+        "sim_s": 47.5
+      },
+      {
+        "dx_m": 0.0133,
+        "dy_m": 0.0653,
+        "yaw_deg": 0.8,
+        "success": true,
+        "reason": "lift held in gripper",
+        "error": null,
+        "log": [],
+        "sim_s": 25.9
+      }
+    ]
+  },
+  "cylinder 4": {
+    "passed": 5,
+    "trials": 5,
+    "runs": [
+      {
+        "dx_m": 0,
+        "dy_m": 0,
+        "yaw_deg": 0,
+        "success": true,
+        "reason": "lift held in gripper",
+        "error": null,
+        "log": [],
+        "sim_s": 27.7
+      },
+      {
+        "dx_m": 0.0551,
+        "dy_m": 0.0413,
+        "yaw_deg": -14.3,
+        "success": true,
+        "reason": "lift held in gripper",
+        "error": null,
+        "log": [],
+        "sim_s": 27.7
+      },
+      {
+        "dx_m": -0.0386,
+        "dy_m": 0.0018,
+        "yaw_deg": -17.1,
+        "success": true,
+        "reason": "lift held in gripper",
+        "error": null,
+        "log": [],
+        "sim_s": 27.7
+      },
+      {
+        "dx_m": 0.0454,
+        "dy_m": -0.0315,
+        "yaw_deg": -4.2,
+        "success": true,
+        "reason": "lift held in gripper",
+        "error": null,
+        "log": [],
+        "sim_s": 27.7
+      },
+      {
+        "dx_m": 0.0133,
+        "dy_m": 0.0653,
+        "yaw_deg": 0.8,
+        "success": true,
+        "reason": "lift held in gripper",
+        "error": null,
+        "log": [],
+        "sim_s": 15.8
+      }
+    ]
+  },
+  "wine_glass": {
+    "passed": 5,
+    "trials": 5,
+    "runs": [
+      {
+        "dx_m": 0,
+        "dy_m": 0,
+        "yaw_deg": 0,
+        "success": true,
+        "reason": "lift held in gripper",
+        "error": null,
+        "log": [],
+        "sim_s": 25.9
+      },
+      {
+        "dx_m": 0.0551,
+        "dy_m": 0.0413,
+        "yaw_deg": -14.3,
+        "success": true,
+        "reason": "lift held in gripper",
+        "error": null,
+        "log": [],
+        "sim_s": 15.8
+      },
+      {
+        "dx_m": -0.0386,
+        "dy_m": 0.0018,
+        "yaw_deg": -17.1,
+        "success": true,
+        "reason": "lift held in gripper",
+        "error": null,
+        "log": [],
+        "sim_s": 25.9
+      },
+      {
+        "dx_m": 0.0454,
+        "dy_m": -0.0315,
+        "yaw_deg": -4.2,
+        "success": true,
+        "reason": "lift held in gripper",
+        "error": null,
+        "log": [],
+        "sim_s": 25.9
+      },
+      {
+        "dx_m": 0.0133,
+        "dy_m": 0.0653,
+        "yaw_deg": 0.8,
+        "success": true,
+        "reason": "lift held in gripper",
+        "error": null,
+        "log": [],
+        "sim_s": 25.9
+      }
+    ]
+  }
+}

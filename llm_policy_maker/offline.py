@@ -199,7 +199,7 @@ def _run(cid: str) -> dict:
 
     cmd = inference.read_command(cid)
     try:
-        p = plan(cmd["text"], bench_objects(cmd), set(learned_skills.read_index()))
+        p = plan(cmd["text"], bench_objects(cmd), set(learned_skills.read_index(cmd.get("robot", "franka_panda"))))
     except OfflineUnsupported as exc:
         return inference.finish(cid, False, f"Can't do this offline: {exc}. "
                                             "Switch Offline off to connect to an agent.")
@@ -213,6 +213,9 @@ def _run(cid: str) -> dict:
                                             "Switch Offline off to connect to an agent.")
     if out["error"]:
         last = out["error"].strip().splitlines()[-1]
+        if last.startswith("SkillRejected: "):  # outside the skill's measured limits; nothing moved
+            return inference.finish(cid, False, f"Rejected: {last[len('SkillRejected: '):]} "
+                                                "Switch Offline off if an agent should try another way.")
         return inference.finish(cid, False, f"The {p.skill} skill failed offline: {last}. "
                                             "Switch Offline off to connect to an agent.")
     sim_s = out["sim_time_used_s"]

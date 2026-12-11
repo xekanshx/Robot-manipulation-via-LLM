@@ -16,6 +16,8 @@
 | — | Generalised grasping: learned skill `pick_any` (candidate grasps from camera points, height slices, taper check, retries with stronger squeeze) + grasp memory that ranks candidates by past outcomes; Offline "pick up X" uses it | Done 2026-12-10 (Claude Code session, separate from the general-manipulation session): 55/55 on 11 objects × 5 random placements (cube, hammer, mug, sphere, cylinder, wine glass, 6 g tube, 12 mm disc, 8 mm phone, mouse, bottle). **Overlaps the planned "SDK grasp planner" above: coordinate before building it.** Not done: book (wider than the gripper everywhere) needs a push-to-edge skill |
 | — | Chained commands: in one chat, each command starts where the previous run left the objects (`continue_from` → `final_bench`); Reset scene or a table edit starts fresh | Done 2026-12-11: test passes; real offline place → pick chain on the user's table started the pick from the moved sphere; waiting on the user's click-check. 2026-12-11 bug (user): Drop mid-chat reset every object to the saved table (cup emptied). Fixed 2026-12-11 (Codex, `.claude/plans/drop_keeps_chain.md`): Drop keeps the run's state, Reset scene restores a pre-chat snapshot; 127 tests pass (re-run by Claude); waiting on the user's click-check |
 | — | Learned skill `place_on(object, receiver)`: on top of or into the cavity of another object; new `place_on` checker; verifier moves both objects within reach; Offline "put X in/on Y" uses it | Done 2026-12-11 from the user's learn command: sphere into wine glass verified 9/10 (the miss: `pick_any` fallback pinched the ball above its equator and it slipped while carrying); by hand: sphere onto Cylinder 2 4/4, Cylinder 2 into the glass 3/3. Waiting on the user's check of the replay |
+| — | `pick_any` for every robot: per-robot SDK bindings (`agent/bindings.py`: SO-101, Shadow Hand x2, Unitree G1, Panda) with the same agent API; draft skills in `learned_skills/<robot>/pick_any.py`; per-robot skill store and grasp memory | Drafts done 2026-12-11 (Claude Code session, no Codex). Same 11-object eval as the Panda: SO-101 27/55 (27/35 on objects within its 250 g / 60 mm limits), Shadow Hand x2 22/55, G1 5/15 (5 objects × 3). Skill limits added 2026-12-11 (objects outside a skill's measured size/mass limits are rejected before moving). On accepted objects: **Shadow Hand x2 22/25 (88%), saved**; SO-101 27/35 (77%), draft; G1 5/15, draft. Panda unchanged (replays bit-identical; now rejects the book) |
+| — | Shadow Hand pinch grip (`gripper('pinch')`: thumb + index only, own grasp point) + `pinch_pick` skill for spoon/fork/flat items; better Shadow Hand ball grasp (sphere 3/5) | 2026-12-11 (Codex, `.claude/plans/shadow_pinch_and_ball*`): **ball done**: `pick_any` rolls the top-grasp cage 0.30 rad for round objects (shape test from `measure()`: length ≤ 1.25 × width, height within 20% of width; Codex had keyed it on the name "sphere", Claude replaced that); re-verified by Claude: sphere 5/5, agent_box 5/5, mug 4/5, cylinder 4 5/5, wine_glass 5/5 = 24/25; 127 tests pass. **Pinch not done**: `gripper('pinch')` + `observe()["pinch_tcp_offset_m"]` landed, but draft `pinch_pick` lifted 0/5 on spoon, fork, phone, disc, thin_tube, mouse; not saved. SO-101 also has no flat-object grasp (fork 0 candidates). |
 | — | Batch dataset generation (roadmap step 4) | Not started |
 
 Details per phase: ARCHITECTURE.md. Requirements and the full roadmap: REQUIREMENTS.md.
@@ -44,6 +46,24 @@ Details per phase: ARCHITECTURE.md. Requirements and the full roadmap: REQUIREME
   grasp learning roadmap" below.
 
 ## Open questions
+- Cup handle grip (2026-12-11, user asked for it on Shadow Hand x2 and G1; **paused for the user's choice**):
+  the cup's handle hole is 16 mm at its widest vs the Shadow finger's 15.2 mm, so no finger fits; the mug's is
+  27 x 22 mm. The side approach from the user's photo puts the forearm/palm 15-64 mm into the table at
+  handle height (both hands, rolls +-60 deg, tilts 0-20 deg). Proposed instead: hand from above, index
+  curled so its last segments go through the hole, thumb on the handle top. Hand presets can now name
+  gripping and tucked fingers (`bindings.py`, `grip`/`tuck`/`closed`); no skill written yet.
+  Update 2026-12-11: the user resized the cup to 150 mm. Hole now >= 19 mm over a 28 mm band (max 24 mm),
+  centre 63 mm up. The photo's grip (palm upright, index through the hole, fingertips 20 deg down, other
+  fingers tucked) clears table and cup for the right hand at the eval spot. Physics (privileged hole
+  position, Shadow x2): hooks and lifts, but the cup swings about the finger: 337 g (entered 100 g scaled
+  by volume) tips 57 deg; 150 g 33 deg; 100 g held 9 cm up at 20 deg (thumb + index + middle on the
+  handle). Thumb on the handle top or outer face at max grip force did not stop the swing at 337 g
+  (thumb torque too low). **Waiting on the user:** what tilt counts as a hold, and the cup's mass.
+- `pick_any` per robot + skill limits (2026-12-11, see DECISIONS): **waiting on the user's check.** Shadow Hand
+  x2 saved (88% on accepted objects); SO-101 (77%) and G1 (33%) stay drafts: keep tuning, or user's call.
+  To confirm: the limit numbers (`why` in each index entry / `.accepts.json`), especially the guessed SO-101
+  250 g payload and the Shadow 45 mm minimum height; skills learned in the Learn panel get no limits yet;
+  per-robot folders, start poses `SO101_HOME`/`G1_READY`, four-finger Shadow grip, no wrist camera off-Panda.
 - Upload speed-up + delete (2026-12-11, see DECISIONS): **waiting on the user's check** (import the mug, try
   deleting an object that has copies on the table). Mug cavity QA still fails, unchanged by this work.
 - `place_on` (2026-12-11, see DECISIONS): **check the replay** of learn command a8367984d2ed (sphere into the

@@ -385,6 +385,10 @@ schema/validator, executor, sessions) and a useful reference for patterns.
   `learned_skills.verify` (fresh `AgentEnv` per trial, original table + randomized target placements,
   `lift`/`place_at` checker labels each run, no LLM) and `inference save-skill <cid> --name --doc`
   writes `learned_skills/<name>.py` + `index.json` (refused below 80% pass).
+- Skills are per robot (2026-12-11): each `index.json` entry has `robot` (all saved ones are
+  `franka_panda`; `save` records the command's robot). `GET /api/skills?robot=<id>` filters, and the
+  learn panel lists only the selected robot's skills by name; clicking a name opens its description,
+  example call and verification count. Agent sessions still load every skill (inference is Panda-only).
 - `drive.start_session` execs all learned skills into the interpreter and `prompts.system_prompt`
   lists them ("call one first when it fits"), so inference can reuse a skill in one step.
 
@@ -493,4 +497,64 @@ Learned from the browser's Learn panel ("place one object on top or inside the c
   place_on checker, once the skill is saved (`offline._plan_place_on`). Other relations stay refused.
 - **Tests:** `tests/test_place_on.py` (checker on a hand-built model, two-object randomization within
   reach, offline parsing).
+
+## Per-robot SDK bindings and `pick_any` for every robot (2026-12-11)
+
+- **Bindings** `llm_policy_maker/agent/bindings.py`: one class per robot with the same interface
+  (`prepare`, `use_arm`, `tcp_pose`, `solve`, `home_q`, `grip_value`/`apply_grip`/`substep`,
+  `gripper`, `opening`, `grasped`, `is_robot`/`is_finger`/`is_gripper`, `state`/`action`). `AgentEnv`
+  (`robot_id=`) and `AgentSDK` delegate to it, so `observe/execute/check_collision/gripper/home` and the
+  verifier, Learn panel and Offline inference work on every robot. New SDK call `use_arm(side)` for the
+  two-armed robots (`profile()["arms"]`); `observe()` adds `arm` and `arm_bases`.
+  - `PandaBinding`: the old SDK behaviour, bit-identical (state hashes of `pick_any` runs unchanged).
+  - `SO101Binding`: TCP = middle of the fixed jaw's face at pad height; DLS IK with seeds; jaw width
+    ↔ angle from a measured gap table; `gripper(force=)` sets the jaw torque (default = servo stall,
+    3.35 N·m ≈ 56 N at the 6 cm lever). The agent starts at `SO101_HOME` (jaw tilted 45°, 16 cm out,
+    20 cm up). Jaw contacts use the Panda pad parameters (`robots.tune_so101`).
+  - `HandBinding` (Shadow Hand x2 and G1): TCP = Phase 3a's grasp point (9.3 cm along the fingers,
+    5.8 cm in front of the palm); `gripper("open"|"wide")` preshapes, `gripper("close", force)` closes
+    thumb then fingers, each digit freezing just past first contact (squeeze = force × 0.005 rad/N);
+    all four fingers grip. `grasped` = thumb and a finger on the same object.
+    - `ShadowX2Binding`: closed-form IK of the 6-DOF virtual base, using the current base→palm transform
+      (a load deflects the wrist) and the in-range one of the two Euler solutions; joint-limit margin 0
+      (palm down needs a hinge at exactly ±π).
+    - `G1Binding`: 7-DOF arm IK per side (seeded DLS). The agent starts at `G1_READY` (palm inward,
+      fingers forward over the near table edge), not the scene's hanging-arms pose.
+  - Robots other than the Panda have no wrist camera (the three fixed cameras only).
+- `check_collision` ignores digit–digit contacts present at plan time (only the arm joints move).
+- **Stores:** the Panda's skills stay at `learned_skills/` (root); other robots' in
+  `learned_skills/<robot>/` with their own `index.json`. Offline "pick up X" and the Learn panel use the
+  active robot's store. Grasp-memory rows carry `robot`; `prior(robot=)` reads only that robot's rows.
+- **Skills (drafts, not saved to an index):** `learned_skills/so101/pick_any.py` (jaw: vertical, 35°/55°
+  tilted, and a 21.8° tilt that stands the fixed jaw's face upright; corner penalty; lighter squeeze
+  under 13 mm), `learned_skills/shadow_hand_x2/pick_any.py` = `learned_skills/unitree_g1/pick_any.py`
+  (hand: top grasps palm-down square to the faces, pitched 0/20°, preferred under 9 cm; Phase 3a side
+  grasps ≥ 5 cm above the table; the idle hand is parked; direct path for arms that cannot rise far).
+- **Tools:** `tools/grasp_eval.py --robot` (per-robot start spot and reach). **Tests:** `tests/test_bindings.py`.
+
+## Skill limits: reject objects a skill can't handle (2026-12-11)
+
+- **Where:** a learned skill's index.json entry may carry `accepts`:
+  `{"min": {...}, "max": {...}, "any_of": [{...}, ...], "why": {measure | min_<m> | max_<m> | any_of: reason}}`
+  over the measurements of `AgentSDK.measure(name)`: `width_m`, `length_m` (footprint's thinnest and
+  longest horizontal extent from the cameras), `height_m` (top above the table) and `mass_g` (the mass the
+  user entered at upload or per placement; `sim_env.entered_mass_g`, since cameras can't weigh). Unknown
+  mass rejects.
+- **Enforced before motion:** `learned_skills.library_source` wraps every skill that has limits with
+  `skill_gate` (`AgentSDK.skill_gate`). The wrapper measures the first argument (the object name) and raises
+  `SkillRejected` ("pick_any on so101 can't handle phone: footprint width 74 mm is over the maximum 60 mm
+  and height 8 mm is under the minimum 30 mm (...). Nothing was moved."). This covers Offline (reply
+  starts "Rejected:"), agent sessions (the prompt lists each skill's limits, `describe_accepts`), skills that
+  call other skills (`place_on` falls back from `pick_up` to `pick_any` as before) and `tools/grasp_eval.py`,
+  which reports a rejected object once and leaves it out of the pass rate. The Learn panel shows the limits
+  in the skill's description.
+- **Why footprint, not per-height slices:** cameras see only the near half of a round object, so a slice
+  of the 29 mm cylinder reads ~16 mm. Necks, stems and handles are therefore not measured separately;
+  `any_of` covers "too wide, but tall enough to pinch a rim/wall/neck" (the mug at 69 mm on a 60 mm jaw).
+- **Limits today:** Panda `pick_any` (index.json): mass <= 3000 g, and width <= 80 mm or height >= 30 mm
+  (rejects the book). Shadow Hand x2 `pick_any` (index.json, saved): height >= 45 mm, 20 mm <= width
+  <= 70 mm, mass <= 250 g. Drafts keep theirs beside the skill as `<skill>.accepts.json` until saved:
+  SO-101 (mass <= 250 g, and width <= 60 mm or height >= 30 mm) and G1 (the Shadow Hand's, same hands).
+  Every number has its reason in `why`.
+- **Tests:** `tests/test_skill_limits.py`.
 

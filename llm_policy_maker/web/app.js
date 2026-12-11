@@ -488,31 +488,46 @@ async function refreshWatcher() {
 }
 setInterval(refreshWatcher, 3000);
 
+// Skills are per robot: list only the selected robot's, by name; clicking a
+// name opens its description.
 async function loadSkills() {
-  try {
-    const res = await fetch("/api/skills");
-    if (!res.ok) return;
-    const skills = await res.json();
-    const head = document.createElement("div");
-    head.className = "skills-head";
+  const robot = state.robot;
+  const head = document.createElement("div");
+  head.className = "skills-head";
+  const empty = (text) => {
+    const div = document.createElement("div");
+    div.className = "skills-empty";
+    div.textContent = text;
+    return div;
+  };
+  if (!robot) {
     head.textContent = "Saved skills";
+    els.skillList.replaceChildren(head, empty("Choose a robot to see its skills."));
+    return;
+  }
+  try {
+    const res = await fetch(`/api/skills?${new URLSearchParams({ robot })}`);
+    if (!res.ok || robot !== state.robot) return;
+    const skills = await res.json();
+    const label = els.list.querySelector(`.dd-option[data-id="${CSS.escape(robot)}"] .name`)?.textContent;
+    head.textContent = label ? `Saved skills · ${label}` : "Saved skills";
     const items = skills.map((s) => {
-      const div = document.createElement("div");
-      div.className = "skill";
-      const code = document.createElement("code");
-      code.textContent = s.call;
+      const item = document.createElement("details");
+      item.className = "skill";
+      const name = document.createElement("summary");
+      name.textContent = s.name;
+      const doc = document.createElement("p");
+      doc.className = "skill-doc";
+      doc.textContent = s.doc + (s.accepts ? ` Only for objects with ${s.accepts}.` : "");
       const meta = document.createElement("div");
       meta.className = "skill-meta";
-      meta.textContent = `${s.doc} · verified ${s.passed}/${s.trials}`;
-      div.append(code, meta);
-      return div;
+      const code = document.createElement("code");
+      code.textContent = s.call;
+      meta.append(code, ` · verified ${s.passed}/${s.trials}`);
+      item.append(name, doc, meta);
+      return item;
     });
-    if (!items.length) {
-      const empty = document.createElement("div");
-      empty.className = "skills-empty";
-      empty.textContent = "None yet. Describe a skill below, e.g. \"pick up the cube\".";
-      items.push(empty);
-    }
+    if (!items.length) items.push(empty("None yet for this robot. Describe a skill below, e.g. \"pick up the cube\"."));
     els.skillList.replaceChildren(head, ...items);
   } catch { /* server restarting */ }
 }
@@ -1332,6 +1347,7 @@ function select(menu, key, id) {
   store.set(`lpm.${key}`, id);
   syncDropdown(menu, key);
   if (key === "scene") { bench.clear(); state.selected = null; }
+  if (key === "robot" && panelOpen("learn")) loadSkills();
   syncSceneUi();
   load();
 }

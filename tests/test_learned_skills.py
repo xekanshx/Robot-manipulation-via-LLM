@@ -39,6 +39,19 @@ def test_save_needs_passing_verification(store):
     assert ns["pick_up"]("cube") == "cube"
 
 
+def test_skills_are_per_robot(store):
+    learned_skills.save("pick_up", SRC, "Lift a small box", "pick_up('cube')", "lift", _verification(9))
+    assert learned_skills.read_index()["pick_up"]["robot"] == "franka_panda"
+    assert [s["name"] for s in learned_skills.list_skills("franka_panda")] == ["pick_up"]
+    assert learned_skills.list_skills("so101") == []
+    assert [s["name"] for s in learned_skills.list_skills()] == ["pick_up"]
+
+
+def test_saved_skills_all_belong_to_the_panda():
+    index = learned_skills.read_index()
+    assert index and all(meta.get("robot") == "franka_panda" for meta in index.values())
+
+
 def test_learned_skills_in_prompt(store):
     from llm_policy_maker.agent.prompts import system_prompt
     from llm_policy_maker.agent.tasks import make_task

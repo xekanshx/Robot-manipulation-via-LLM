@@ -150,8 +150,37 @@ def pose_g1(model: mujoco.MjModel, data: mujoco.MjData, mount: Mount) -> None:
     lowest_foot_z(hi)
 
 
+def tune_so101(child: mujoco.MjSpec) -> None:
+    """Jaw contacts as the Panda's pads (PANDA_PAD_*, 2026-12-11): with MuJoCo's default soft
+    contact a 100 g box squeezed between the tapered jaws crept out on a 3 cm lift."""
+    for body_name in ("gripper", "moving_jaw_so101_v1"):
+        for geom in child.body(body_name).geoms:
+            if geom.contype or geom.conaffinity:
+                geom.solref = list(PANDA_PAD_SOLREF)
+                geom.solimp = list(PANDA_PAD_SOLIMP)
+                geom.solmix = PANDA_PAD_SOLMIX
+                geom.condim = PANDA_PAD_CONDIM
+
+
 def attach_so101(spec: mujoco.MjSpec, mount: Mount) -> None:
-    _attach_file(spec, SO101_XML, "so101_", mount)
+    child = mujoco.MjSpec.from_file(str(SO101_XML))
+    tune_so101(child)
+    frame = spec.worldbody.add_frame(pos=list(mount.pos), quat=mount.quat)
+    spec.attach(child, prefix="so101_", frame=frame)
+
+
+# SO-101 jaw (2026-12-11): the STS3215 servo is a position servo limited to 3.35 N m
+# (the MJCF's forcerange). Its hinge sits ~6 cm from the jaw pads, so the pad force is
+# torque / 0.06 m, at most ~56 N. The agent SDK's grip force sets the torque limit.
+SO101_JAW_LEVER_M = 0.06
+SO101_SERVO_MAX_NM = 3.35
+SO101_GRIP_FORCE_N = SO101_SERVO_MAX_NM / SO101_JAW_LEVER_M  # the servo closes at stall torque, as the real arm does
+
+
+def so101_grip_torque(model: mujoco.MjModel, force_n: float) -> None:
+    """Pad force (N) -> the jaw servo's torque limit on a compiled model."""
+    torque = min(SO101_SERVO_MAX_NM, float(force_n) * SO101_JAW_LEVER_M)
+    model.actuator_forcerange[model.actuator("so101_gripper").id] = [-torque, torque]
 
 
 # Panda physics (2026-12-10, see docs/DECISIONS.md). Menagerie's gripper is a weak

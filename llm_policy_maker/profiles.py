@@ -2,9 +2,9 @@
 
 A skill reads `profile()` from the agent SDK (opening, TCP-to-fingertip offset,
 grip force, payload, reach) so the same code can run on another robot of the
-same end-effector type. Only robots with `sdk_supported` have an agent binding
-(`llm_policy_maker/agent/sim_env.py`); the others are listed so the schema is
-fixed and the gaps are explicit. A field is None when it is not measured yet.
+same end-effector type. Robots with `sdk_supported` have an agent binding
+(`llm_policy_maker/agent/bindings.py`: since 2026-12-11 all four robots); a field is
+None when it is not measured yet.
 
 The Panda's numbers come from the Menagerie MJCF plus `robots.tune_panda`
 (2026-12-10): pad centre = finger body (0.0584 m) + pad box centre (0.0445 m)
@@ -36,6 +36,9 @@ class RobotProfile:
     shoulder_offset: tuple[float, float, float] | None  # shoulder point relative to the mount
     topdown_reach_xy_m: float | None  # horizontal distance from the mount reachable pointing down, TCP 11 cm over the table
     note: str = ""
+    arms: tuple[str, ...] = ("main",)  # SDK use_arm() names; two-armed robots drive one at a time
+    finger_thickness_m: float | None = None  # one finger/jaw along the closing axis
+    finger_half_width_m: float | None = None  # half the finger's width across the closing axis
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -51,25 +54,37 @@ PROFILES: dict[str, RobotProfile] = {p.id: p for p in (
         grip_force_default_n=robots.PANDA_GRIP_FORCE_N, grip_force_max_n=robots.PANDA_GRIP_MAX_FORCE_N,
         grip_speed_m_s=robots.PANDA_GRIP_SPEED_M_S, payload_kg=3.0, reach_m=0.855,
         shoulder_offset=(0.0, 0.0, 0.333), topdown_reach_xy_m=0.78,
-        note="TCP is the finger-pad centre. Top-down reach measured 0.80 m from the base at every bearing (pads 3-11 cm over the table); 0.78 keeps 2 cm for grasp yaw."),
+        note="TCP is the finger-pad centre. Top-down reach measured 0.80 m from the base at every bearing (pads 3-11 cm over the table); 0.78 keeps 2 cm for grasp yaw.",
+        finger_thickness_m=0.012, finger_half_width_m=0.011),
     RobotProfile(
-        id="so101", sdk_supported=False, end_effector="jaw_gripper",
-        hand_body="so101_gripper", tcp_local=None, tcp_to_fingertip_m=None, pad_height_m=None,
-        max_opening_m=None, grip_force_default_n=None, grip_force_max_n=None, grip_speed_m_s=None,
-        payload_kg=None, reach_m=None, shoulder_offset=None, topdown_reach_xy_m=None,
-        note="Rotating jaw on an STS3215 servo (3.35 N m limit in the MJCF). No SDK binding yet."),
+        id="so101", sdk_supported=True, end_effector="jaw_gripper",
+        hand_body="so101_gripper", tcp_local=None, tcp_to_fingertip_m=0.020, pad_height_m=0.020,
+        max_opening_m=0.060, grip_force_default_n=robots.SO101_GRIP_FORCE_N,
+        grip_force_max_n=robots.SO101_SERVO_MAX_NM / robots.SO101_JAW_LEVER_M, grip_speed_m_s=None,
+        payload_kg=0.25, reach_m=0.38, shoulder_offset=(0.0389, 0.0, 0.0624), topdown_reach_xy_m=0.29,
+        note="Rotating jaw on an STS3215 servo (3.35 N m, hinge ~6 cm from the pads). TCP is the fixed jaw's inner "
+             "face at the pad centre (15 mm behind its tip); the moving jaw closes onto it along TCP +y. The fixed "
+             "jaw tapers ~22 deg toward the tip. Opening is the jaw gap at the pad centre. Jaws point straight down only "
+             "low over the table (r 0.12-0.27 m from the shoulder, TCP 3 cm up); tilting the approach away from the "
+             "base by 35-65 deg reaches 0.38 m. reach_m is that tilted reach. Payload is a guess.",
+        finger_thickness_m=0.016, finger_half_width_m=0.012),
     RobotProfile(
-        id="shadow_hand_x2", sdk_supported=False, end_effector="dexterous_hand",
-        hand_body=None, tcp_local=None, tcp_to_fingertip_m=None, pad_height_m=None,
-        max_opening_m=None, grip_force_default_n=None, grip_force_max_n=None, grip_speed_m_s=None,
+        id="shadow_hand_x2", sdk_supported=True, end_effector="dexterous_hand",
+        hand_body="left_lh_palm / right_rh_palm", tcp_local=None, tcp_to_fingertip_m=None, pad_height_m=None,
+        max_opening_m=None, grip_force_default_n=20.0, grip_force_max_n=60.0, grip_speed_m_s=None,
         payload_kg=None, reach_m=0.6, shoulder_offset=(0.0, 0.0, 0.0), topdown_reach_xy_m=None,
-        note="Two hands on 6-DOF virtual bases (slides +-0.6 m, 150 N). Needs its own grasp interface."),
+        note="Two hands on 6-DOF virtual bases (slides +-0.6 m, 150 N). TCP frame = [f s n] of the Phase 3a side "
+             "grasp, TCP point = where thumb and fingers meet. Grip force is nominal: it sets the squeeze past "
+             "first contact (20 N -> 0.10 rad).",
+        arms=("right", "left")),
     RobotProfile(
-        id="unitree_g1", sdk_supported=False, end_effector="dexterous_hand",
-        hand_body=None, tcp_local=None, tcp_to_fingertip_m=None, pad_height_m=None,
-        max_opening_m=None, grip_force_default_n=None, grip_force_max_n=None, grip_speed_m_s=None,
-        payload_kg=None, reach_m=None, shoulder_offset=None, topdown_reach_xy_m=None,
-        note="Fixed-pelvis G1 with Shadow Hands. Needs its own grasp interface."),
+        id="unitree_g1", sdk_supported=True, end_effector="dexterous_hand",
+        hand_body="g1_left_sh_lh_palm / g1_right_sh_rh_palm", tcp_local=None, tcp_to_fingertip_m=None,
+        pad_height_m=None, max_opening_m=None, grip_force_default_n=20.0, grip_force_max_n=60.0,
+        grip_speed_m_s=None, payload_kg=None, reach_m=None, shoulder_offset=None, topdown_reach_xy_m=None,
+        note="Fixed-pelvis G1 with Shadow Hands welded to the wrists; 7-DOF arms. Same TCP frame and nominal grip "
+             "force as Shadow Hand x2.",
+        arms=("right", "left")),
 )}
 
 

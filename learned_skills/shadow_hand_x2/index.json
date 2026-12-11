@@ -1,0 +1,311 @@
+{
+  "pick_any": {
+    "doc": "Nearest Shadow Hand picks an object from the camera points: side grasp around it at a height slice, or a top grasp for short ones; retries with a stronger squeeze on a slip; lifts and holds",
+    "call": "pick_any('agent_box')",
+    "task": "lift",
+    "verification": {
+      "task": "lift",
+      "trials": 25,
+      "passed": 24,
+      "pass_rate": 0.96,
+      "seed": 0,
+      "method": "tools.grasp_eval: each accepted object alone, 5 placements (+-8 cm, +-90 deg yaw)",
+      "runs": [
+        {
+          "object": "agent_box",
+          "dx_m": 0,
+          "dy_m": 0,
+          "yaw_deg": 0,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 15.8
+        },
+        {
+          "object": "agent_box",
+          "dx_m": 0.0551,
+          "dy_m": 0.0413,
+          "yaw_deg": -14.3,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 15.8
+        },
+        {
+          "object": "agent_box",
+          "dx_m": -0.0386,
+          "dy_m": 0.0018,
+          "yaw_deg": -17.1,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 15.8
+        },
+        {
+          "object": "agent_box",
+          "dx_m": 0.0454,
+          "dy_m": -0.0315,
+          "yaw_deg": -4.2,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 15.8
+        },
+        {
+          "object": "agent_box",
+          "dx_m": 0.0133,
+          "dy_m": 0.0653,
+          "yaw_deg": 0.8,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 15.8
+        },
+        {
+          "object": "mug",
+          "dx_m": 0,
+          "dy_m": 0,
+          "yaw_deg": 0,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 15.8
+        },
+        {
+          "object": "mug",
+          "dx_m": 0.0551,
+          "dy_m": 0.0413,
+          "yaw_deg": -14.3,
+          "success": false,
+          "reason": "insufficient contact lift duration",
+          "error": "RuntimeError: could not pick up mug after 3 tries (dropped, slipped, slipped)",
+          "log": [],
+          "sim_s": 52.4
+        },
+        {
+          "object": "mug",
+          "dx_m": -0.0386,
+          "dy_m": 0.0018,
+          "yaw_deg": -17.1,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 39.6
+        },
+        {
+          "object": "mug",
+          "dx_m": 0.0454,
+          "dy_m": -0.0315,
+          "yaw_deg": -4.2,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 39.6
+        },
+        {
+          "object": "mug",
+          "dx_m": 0.0133,
+          "dy_m": 0.0653,
+          "yaw_deg": 0.8,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 39.6
+        },
+        {
+          "object": "sphere",
+          "dx_m": 0,
+          "dy_m": 0,
+          "yaw_deg": 0,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 25.9
+        },
+        {
+          "object": "sphere",
+          "dx_m": 0.0551,
+          "dy_m": 0.0413,
+          "yaw_deg": -14.3,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 36.0
+        },
+        {
+          "object": "sphere",
+          "dx_m": -0.0386,
+          "dy_m": 0.0018,
+          "yaw_deg": -17.1,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 25.9
+        },
+        {
+          "object": "sphere",
+          "dx_m": 0.0454,
+          "dy_m": -0.0315,
+          "yaw_deg": -4.2,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": "RuntimeError: could not pick up sphere after 4 tries (dropped, missed, missed, missed)",
+          "log": [],
+          "sim_s": 47.5
+        },
+        {
+          "object": "sphere",
+          "dx_m": 0.0133,
+          "dy_m": 0.0653,
+          "yaw_deg": 0.8,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 25.9
+        },
+        {
+          "object": "cylinder 4",
+          "dx_m": 0,
+          "dy_m": 0,
+          "yaw_deg": 0,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 27.7
+        },
+        {
+          "object": "cylinder 4",
+          "dx_m": 0.0551,
+          "dy_m": 0.0413,
+          "yaw_deg": -14.3,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 27.7
+        },
+        {
+          "object": "cylinder 4",
+          "dx_m": -0.0386,
+          "dy_m": 0.0018,
+          "yaw_deg": -17.1,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 27.7
+        },
+        {
+          "object": "cylinder 4",
+          "dx_m": 0.0454,
+          "dy_m": -0.0315,
+          "yaw_deg": -4.2,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 27.7
+        },
+        {
+          "object": "cylinder 4",
+          "dx_m": 0.0133,
+          "dy_m": 0.0653,
+          "yaw_deg": 0.8,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 15.8
+        },
+        {
+          "object": "wine_glass",
+          "dx_m": 0,
+          "dy_m": 0,
+          "yaw_deg": 0,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 25.9
+        },
+        {
+          "object": "wine_glass",
+          "dx_m": 0.0551,
+          "dy_m": 0.0413,
+          "yaw_deg": -14.3,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 15.8
+        },
+        {
+          "object": "wine_glass",
+          "dx_m": -0.0386,
+          "dy_m": 0.0018,
+          "yaw_deg": -17.1,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 25.9
+        },
+        {
+          "object": "wine_glass",
+          "dx_m": 0.0454,
+          "dy_m": -0.0315,
+          "yaw_deg": -4.2,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 25.9
+        },
+        {
+          "object": "wine_glass",
+          "dx_m": 0.0133,
+          "dy_m": 0.0653,
+          "yaw_deg": 0.8,
+          "success": true,
+          "reason": "lift held in gripper",
+          "error": null,
+          "log": [],
+          "sim_s": 25.9
+        }
+      ]
+    },
+    "learned_from": null,
+    "saved_at": "2026-12-11T13:09:22.395636+00:00",
+    "robot": "shadow_hand_x2",
+    "accepts": {
+      "min": {
+        "height_m": 0.045,
+        "width_m": 0.02
+      },
+      "max": {
+        "width_m": 0.07,
+        "mass_g": 250
+      },
+      "why": {
+        "height_m": "the thumb sits ~5 cm beside the fingers, so the hand can't close on anything shorter; mouse 38 mm, disc 12 mm, phone 8 mm failed 0/5 on the Shadow Hand, the sphere at 49 mm passed 5/5 after ball-specific top-grasp roll tuning",
+        "mass_g": "bottle 350 g slipped 0/5 at 60 N on the Shadow Hand, heaviest pass 150 g (mug)",
+        "min_width_m": "the 9 mm tube failed 0/5 on the Shadow Hand; thinnest pass 29 mm (cylinder)",
+        "max_width_m": "widest pass 69 mm (mug); nothing wider was tested"
+      }
+    }
+  }
+}

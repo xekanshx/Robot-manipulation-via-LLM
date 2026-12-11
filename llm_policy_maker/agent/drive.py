@@ -1,4 +1,4 @@
-"""Offline, one-step-at-a-time shell driver for the camera-driven Panda agent."""
+"""Offline, one-step-at-a-time shell driver for the camera-driven robot agent (Panda by default)."""
 from __future__ import annotations
 
 import argparse

@@ -306,7 +306,8 @@ def verify_skill(cid: str, source: str, call: str, target_iid: str, trials: int 
         if iid and iid not in iids:
             raise ValueError(f"no object {iid} on this command's table")
     result = learned_skills.verify(source, call, cmd["bench"], target_iid, task_id=task_id,
-                                   trials=trials, seed=seed, receiver_iid=receiver_iid)
+                                   trials=trials, seed=seed, receiver_iid=receiver_iid,
+                                   robot=cmd.get("robot", ROBOT))
     candidate = {"source": source, "call": call, "target_iid": target_iid, "verification": result}
     _update(cid, lambda c: c.update(skill_candidate=candidate))
     fails = [r for r in result["runs"] if not r["success"]]
@@ -328,7 +329,8 @@ def save_skill(cid: str, name: str, doc: str) -> dict:
         raise RuntimeError("run verify-skill first")
     learned_skills.check_source(name, cand["source"])
     meta = learned_skills.save(name, cand["source"], doc, cand["call"],
-                               cand["verification"]["task"], cand["verification"], learned_from=cmd["text"])
+                               cand["verification"]["task"], cand["verification"], learned_from=cmd["text"],
+                               robot=cmd["robot"])
     v = meta["verification"]
     _update(cid, lambda c: c.update(saved_skill=name))
     say(cid, f"Skill saved: {cand['call']} ({v['passed']}/{v['trials']} verified). "

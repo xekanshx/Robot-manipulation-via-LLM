@@ -17,6 +17,10 @@ Features (all roughly 0..1):
   height   pad centre height above the table / object height
   taper    how much the walls lean at the grasp height (width change per slice / 1 cm)
 
+Rows carry the robot ("robot"; rows without it are the Panda's, 2026-12-10): a
+grasp that works for the Panda's parallel gripper says little about the SO-101's
+jaw or a Shadow hand, so `prior` only votes with the same robot's rows.
+
 Writes are skipped when the SDK is replaying earlier drive steps or running a
 verification (`sdk.memory_writes` False), so an attempt is stored once.
 
@@ -91,12 +95,12 @@ def record(key: str, features: dict, outcome: str, reason: str = "", *, writes: 
             f.write(json.dumps(row) + "\n")
 
 
-def prior(key: str, features: dict, rows: list[dict] | None = None) -> float:
-    """About -1..1: how attempts with similar features went, relative to the memory's overall
+def prior(key: str, features: dict, rows: list[dict] | None = None, robot: str = "franka_panda") -> float:
+    """About -1..1: how this robot's attempts with similar features went, relative to its overall
     success rate (0 = no evidence or average). "refused" rows (the collision pre-check said no)
     carry no physics evidence."""
     rows = load() if rows is None else rows
-    rows = [r for r in rows if r["outcome"] != "refused"]
+    rows = [r for r in rows if r["outcome"] != "refused" and r.get("robot", "franka_panda") == robot]
     if not rows:
         return 0.0
     base = sum(r["outcome"] == "success" for r in rows) / len(rows)

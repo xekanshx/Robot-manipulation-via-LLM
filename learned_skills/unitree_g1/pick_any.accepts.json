@@ -1,0 +1,17 @@
+{
+  "min": {
+    "height_m": 0.045,
+    "width_m": 0.02
+  },
+  "max": {
+    "width_m": 0.07,
+    "mass_g": 250
+  },
+  "why": {
+    "height_m": "the thumb sits ~5 cm beside the fingers, so the hand can't close on anything shorter; mouse 38 mm, disc 12 mm, phone 8 mm failed 0/5 on the Shadow Hand, the sphere at 49 mm passed 3/5",
+    "mass_g": "bottle 350 g slipped 0/5 at 60 N on the Shadow Hand, heaviest pass 150 g (mug)",
+    "note": "G1 carries the same Shadow Hands; limits copied from shadow_hand_x2",
+    "min_width_m": "the 9 mm tube failed 0/5 on the Shadow Hand; thinnest pass 29 mm (cylinder)",
+    "max_width_m": "widest pass 69 mm (mug); nothing wider was tested"
+  }
+}

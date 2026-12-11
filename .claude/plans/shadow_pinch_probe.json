@@ -1,0 +1,34 @@
+{
+  "spoon": {
+    "passed": 0,
+    "trials": 1,
+    "runs": [
+      {
+        "dx_m": 0,
+        "dy_m": 0,
+        "yaw_deg": 0,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for spoon: collision predicted with table by right_rh_mfdistal, collision predicted with table by right_rh_mfdistal",
+        "log": [],
+        "sim_s": 0.6
+      }
+    ]
+  },
+  "fork": {
+    "passed": 0,
+    "trials": 1,
+    "runs": [
+      {
+        "dx_m": 0,
+        "dy_m": 0,
+        "yaw_deg": 0,
+        "success": false,
+        "reason": "insufficient contact lift duration",
+        "error": "RuntimeError: pinch_pick failed for fork: collision predicted with table by left_lh_mfdistal, collision predicted with table by left_lh_mfdistal",
+        "log": [],
+        "sim_s": 0.6
+      }
+    ]
+  }
+}

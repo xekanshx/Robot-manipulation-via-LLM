@@ -460,12 +460,13 @@ def get_inference_frames(cid: str) -> dict:
 
 
 @app.get("/api/skills")
-def learned_skill_list() -> list[dict]:
-    """Verified learned skills (learned_skills/index.json)."""
+def learned_skill_list(robot: str | None = None) -> list[dict]:
+    """Verified learned skills (learned_skills/index.json); `robot` keeps only that robot's."""
     from llm_policy_maker import learned_skills
-    return [{"name": s["name"], "doc": s["doc"], "call": s["call"],
-             "passed": s["verification"]["passed"], "trials": s["verification"]["trials"]}
-            for s in learned_skills.list_skills()]
+    return [{"name": s["name"], "doc": s["doc"], "call": s["call"], "robot": s.get("robot"),
+             "passed": s["verification"]["passed"], "trials": s["verification"]["trials"],
+             "accepts": learned_skills.describe_accepts(s["accepts"]) if s.get("accepts") else None}
+            for s in learned_skills.list_skills(robot)]
 
 
 @app.get("/api/inference/watcher")
