@@ -15,6 +15,7 @@ Python builds and steps the MuJoCo model, and the browser only draws it. You can
 - run skills with real contact physics: a scripted Shadow Hand tube-hold and pick-place skill, and
   an LLM agent on the Panda that writes Python against a camera-based SDK and records
   LeRobot-style episodes.
+<img width="2118" height="1108" alt="image" src="https://github.com/user-attachments/assets/9558b217-7695-439e-ac5e-11854a49ab24" />
 
 ## Setup
 
