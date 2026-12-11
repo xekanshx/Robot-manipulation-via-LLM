@@ -300,11 +300,20 @@ class AddInstanceRequest(BaseModel):
 class BenchDropRequest(BaseModel):
     robot: str
     placement: Placement
+    continue_from: str | None = None
 
 
 @app.get("/api/bench")
 def get_bench() -> dict:
-    return {"instances": bench.read_bench()}
+    return {"instances": bench.read_bench(), "has_snapshot": bench.has_snapshot()}
+
+
+@app.post("/api/bench/restore")
+def restore_bench() -> dict:
+    try:
+        return {"instances": bench.restore_snapshot()}
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
 
 
 @app.post("/api/bench/instances")
@@ -338,12 +347,21 @@ def reset_bench_instance(iid: str) -> dict:
 def drop_bench_instance(iid: str, req: BenchDropRequest) -> dict:
     if req.robot not in ROBOTS:
         raise HTTPException(404, f"unknown robot '{req.robot}'")
+    base, note = inference._continued_bench(req.continue_from, bench.revision())
+    if base is not None:
+        live = {inst["iid"] for inst in bench.placeable_instances()}
+        base = [inst for inst in base if inst["iid"] in live]
     try:
-        result = settle_bench(req.robot, iid, req.placement)
+        result = settle_bench(req.robot, iid, req.placement, instances=base)
     except (ValueError, FileNotFoundError) as exc:
         raise HTTPException(404, str(exc)) from exc
     if result["status"] == "settled":
-        bench.save_settle(iid, req.placement, result["poses"])
+        if base is not None:
+            bench.save_chained_settle(base, iid, req.placement, result["poses"])
+        else:
+            bench.save_settle(iid, req.placement, result["poses"])
+    if note:
+        result["chain_note"] = note
     return result
 
 

@@ -244,7 +244,10 @@ schema/validator, executor, sessions) and a useful reference for patterns.
   `GET /api/load?scene=upload_bench&robot=..&bench_layout=true`, which returns `bench: [{iid, ..., body}]`.
   Bench loads use a separate 8-entry cache keyed by the contents of the layout file.
 - **Drop:** `placement.settle_bench` frees every instance and holds the robot at home. It stops
-  once all objects are quiet, or as soon as any object falls off the table. A settled run saves
+  once all objects are quiet (after ≥ 2 s: speeds ≤ 1 mm/s and 1 °/s for 0.25 s, *or* every pose stays
+  within 1 mm / 1° for 1 s, which tolerates contact jitter and in-place rocking), or as soon as any
+  object's centre drops 3 cm below the table top (off the table). A `not_settled` report lists
+  `still_moving` (shown in the UI). A settled run saves
   every instance's pose, plus the dropped one's placement.
 - **Legacy single-object path is unchanged:** `/api/load?object=`, `/api/objects/{id}/drop|placement`,
   `settle()`, `add_saved_object()`. The agent, skills and tests still use it.
@@ -283,8 +286,13 @@ schema/validator, executor, sessions) and a useful reference for patterns.
 - **Chained commands (2026-12-11):** within one chat the table follows the commands. `finish` stores
   `final_bench` on the command (the bench snapshot with each object's `settled` pose replaced by where the
   run left it). The browser keeps the last finished, played command id in memory and sends it as
-  `continue_from`; `create_command` then snapshots that `final_bench` instead of `uploads/bench.json`. The
-  saved layout is never changed. The chain breaks (fresh start, with a system message) when the previous
+  `continue_from`; `create_command` then snapshots that `final_bench` instead of `uploads/bench.json`. Runs
+  never change the saved layout, but a **Drop in a chat** does (2026-12-11): the browser sends `continue_from`
+  with the Drop, the server settles from that `final_bench` (`settle_bench(..., instances=base)`) and saves it
+  with `bench.save_chained_settle`, first copying the pre-chat `bench.json` to `uploads/bench_snapshot.json`
+  (oldest copy kept). `GET /api/bench` reports `has_snapshot`; Reset scene then calls `POST /api/bench/restore`
+  (writes the snapshot back and deletes it). A stale `continue_from` falls back to the saved table and returns
+  a `chain_note`. The chain breaks (fresh start, with a system message) when the previous
   command has not finished or `bench.json` changed since (`bench_revision` differs); the browser clears it on
   Reset scene and on any table reload. Objects left held in the air drop when the next session settles;
   the arm always starts from home. Selecting then deselecting an object restores the pose it was shown at

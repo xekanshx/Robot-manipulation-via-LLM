@@ -21,7 +21,7 @@ def test_bench_copies_settle_together_and_remove(tmp_path, monkeypatch):
     assert uploaded.status_code == 200, uploaded.text
     object_id = uploaded.json()["object_id"]
 
-    assert client.get("/api/bench").json() == {"instances": []}
+    assert client.get("/api/bench").json() == {"instances": [], "has_snapshot": False}
     assert client.post("/api/bench/instances", json={"object_id": "0" * 64}).status_code == 404
     a = client.post("/api/bench/instances", json={"object_id": object_id}).json()
     b = client.post("/api/bench/instances", json={"object_id": object_id}).json()
@@ -50,6 +50,7 @@ def test_bench_copies_settle_together_and_remove(tmp_path, monkeypatch):
     saved = {i["iid"]: i for i in bench.read_bench()}
     assert saved[a["iid"]]["placement"]["size_mm"] == 60
     assert all(saved[k]["settled"] is not None for k in saved)
+    assert not bench.has_snapshot()
 
     # Reload reflects the new layout (cache keyed by layout contents).
     reloaded = client.get("/api/load", params={"scene": "upload_bench", "robot": "franka_panda",

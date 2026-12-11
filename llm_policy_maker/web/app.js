@@ -308,7 +308,20 @@ function playFrames(frames, fps, finished = null) {
   }, 1000 / (fps || 20));
 }
 
-function resetScene() {
+async function resetScene() {
+  if (activeCommand || placementBusy) return;
+  if (state.scene === "upload_bench" && hasSnapshot) {
+    try {
+      const res = await fetch("/api/bench/restore", { method: "POST" });
+      if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+      hasSnapshot = false;
+      await load();
+      addChatMessage("system", "Scene reset to the table from before the robot's runs.");
+    } catch (err) {
+      addChatMessage("system", `Scene reset failed: ${err.message}`);
+    }
+    return;
+  }
   stopPlayback();
   if (currentBodies && initialPoses) applyPoses(currentBodies, initialPoses);
   chainFrom = null;
@@ -380,6 +393,7 @@ let activeCommand = null; // { id, seen } while a command is queued or running
 // The last finished command in this chat. The next command continues from
 // where it left the objects; Reset scene or any table reload clears it.
 let chainFrom = null;
+let hasSnapshot = false;
 const INFER_POLL_MS = 1000;
 
 // Offline (Inference panel only): the server runs a saved skill itself, no agent.
@@ -790,21 +804,22 @@ els.placeDrop.addEventListener("click", async () => {
   try {
     const res = await fetch(`/api/bench/instances/${entry.iid}/drop`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ robot: state.robot, placement }),
+      body: JSON.stringify({ robot: state.robot, placement, continue_from: chainFrom }),
     });
     const out = await res.json();
     if (token !== dropToken) return;
     if (!res.ok) throw new Error(JSON.stringify(out.detail));
     const report = out.settle_report;
     const fell = (report.fell_off_table || []).map((iid) => bench.get(iid)?.name ?? iid);
+    const moving = (report.still_moving || []).map((iid) => bench.get(iid)?.name ?? iid);
     // Plausibility warnings (llm_policy_maker/sanity.py): density, payload, reach.
     const warn = (out.warnings || []).map((w) => ` · ⚠ ${w}`).join("");
-    els.placeStatus.textContent = `${out.status} · ${report.sim_seconds.toFixed(2)} s · robot touched: ${report.robot_touched ? "yes" : "no"}${report.contacting_geoms.length ? ` · ${report.contacting_geoms.join(", ")}` : ""}${fell.length ? ` · fell: ${fell.join(", ")}` : ""}${warn}`;
+    els.placeStatus.textContent = `${out.status} · ${report.sim_seconds.toFixed(2)} s · robot touched: ${report.robot_touched ? "yes" : "no"}${report.contacting_geoms.length ? ` · ${report.contacting_geoms.join(", ")}` : ""}${fell.length ? ` · fell: ${fell.join(", ")}` : ""}${moving.length ? ` · still moving: ${moving.join(", ")}` : ""}${warn}${out.chain_note ? ` · ${out.chain_note}` : ""}`;
     playFrames(out.frames, out.fps, async () => {
       if (out.status === "settled") {
         // Reload the compiled visual scale and saved free-joint pose.
         await load();
-        els.placeStatus.textContent = `settled · ${report.sim_seconds.toFixed(2)} s · robot touched: ${report.robot_touched ? "yes" : "no"}${warn}`;
+        els.placeStatus.textContent = `settled · ${report.sim_seconds.toFixed(2)} s · robot touched: ${report.robot_touched ? "yes" : "no"}${warn}${out.chain_note ? ` · ${out.chain_note}` : ""}`;
       } else {
         transform.attach(uploadedBody);
       }
@@ -1039,6 +1054,12 @@ async function load() {
     if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
     const loaded = await res.json();
     if (token !== loadToken) return; // a newer selection superseded this one
+    if (state.scene === "upload_bench") {
+      const benchRes = await fetch("/api/bench");
+      if (!benchRes.ok) throw new Error(`${benchRes.status} ${await benchRes.text()}`);
+      hasSnapshot = (await benchRes.json()).has_snapshot;
+    }
+    if (token !== loadToken) return;
     stopPlayback();
     chainFrom = null; // the view shows the saved table again
     const keepView = robotRoot && lastLoadKey === `${state.scene}|${state.robot}`;

@@ -4,6 +4,19 @@ Dated log; the user owns structural decisions (see the `smartwork` skill). Newes
 
 ## Log
 
+- 2026-12-11 (user reported every Drop ending `not_settled`; Claude chose the fix): **Drop settle also
+  accepts "no net motion".** Cause: an old 40 cm, 4-hull Cylinder 3 on the table jittered at up to
+  1.7 °/s while moving 0.002 mm / 0.004° per 0.5 s, so the all-objects speed test (≤ 1 °/s for 0.25 s)
+  never passed. Added: settled if no body's pose changed > 0.5 mm / 0.5° over 0.5 s (same rates, averaged).
+  The speed test is kept. Not caused by the collision-shape speed-up.
+- 2026-12-11 (user reported moving/rotating some objects ends `not_settled`; Claude chose the fix):
+  **Drop stillness window widened to 1 mm / 1° over 1 s.** Cause: the fork (3 hulls) lying flat rocks in
+  place forever, ~0.65° peak-to-peak with contacts flipping 5↔6, drifting 0.05 mm in 10 s, so the
+  0.5° window never passed. Every body counts, so it blocked Drop for every object. Same average speed limit.
+  Also: "fell off table" now needs the centre 3 cm (slab thickness) below the top. A spoon slapping flat
+  dipped 0.5 mm under it for one step and was reported as fallen. `not_settled` now names the moving objects.
+  Checked: 6 bench objects × {as-is, yaw 45, roll 90, pitch 90, +40 mm} on Panda and Shadow Hand: 60/60 settle.
+
 - 2026-12-11 (user chose option 2, "repair and simplify the mesh before CoACD", over retuning CoACD alone
   or a coarse-proxy-first UI): **Uploads repair meshes before CoACD.** Claude chose `manifold3d` (boolean
   union of overlapping closed shells) + `fast-simplification` (decimate > 20k faces), plus
@@ -38,6 +51,12 @@ Dated log; the user owns structural decisions (see the `smartwork` skill). Newes
     `pick_any` itself was left to its owner session.
   - **Offline parser** maps "put X on/onto/in/into/inside Y" to `place_on` once saved (consistent with the
     2026-12-10 rule "offline = saved skills only"); other relations stay refused.
+- 2026-12-11 (user chose, from Claude's options): **Drop in a chat keeps the robot's results, with undo.**
+  Bug: after a chain of place-in-cup commands, dragging one object and clicking Drop rebuilt the table from
+  `uploads/bench.json`, so every object came back out of the cup. Now a Drop sent with the chat's
+  `continue_from` settles from that command's `final_bench` and saves the result as the table; the pre-chat
+  layout is kept once in `uploads/bench_snapshot.json`, and Reset scene restores it. This amends the entry
+  below ("saved layout is never changed"). Rejected: saving with no undo; a separate chat-only Nudge tool.
 - 2026-12-11 (user asked; Claude chose the mechanism): **the scene follows the commands within a chat.**
   The next command starts where the previous run left the objects, not from the saved layout. State lives
   server-side on the finished command (`final_bench`); the browser holds only the previous command id (in

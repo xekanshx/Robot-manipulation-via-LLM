@@ -30,6 +30,29 @@ def _path():
     return uploads.UPLOADS_DIR / "bench.json"
 
 
+def _snapshot_path():
+    return uploads.UPLOADS_DIR / "bench_snapshot.json"
+
+
+def has_snapshot() -> bool:
+    return _snapshot_path().is_file()
+
+
+def restore_snapshot() -> list[dict]:
+    """Restore the oldest pre-chat layout and consume its snapshot."""
+    with _LOCK:
+        snapshot = _snapshot_path()
+        content = snapshot.read_bytes()  # FileNotFoundError if there is no snapshot
+        instances = json.loads(content)["instances"]
+        path = _path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".json.tmp")
+        temporary.write_bytes(content)
+        temporary.replace(path)
+        snapshot.unlink()
+        return instances
+
+
 def body_name(iid: str) -> str:
     return f"bench_{iid}"
 
@@ -161,6 +184,26 @@ def save_settle(target_iid: str, placement: Placement, poses: dict[str, dict]) -
                 inst["placement"] = placement.model_dump()
             if inst["iid"] in poses:
                 inst["settled"] = poses[inst["iid"]]
+        _write(instances)
+
+
+def save_chained_settle(base: list[dict], target_iid: str, placement: Placement,
+                        poses: dict[str, dict]) -> None:
+    """Save a Drop from a run's final table, retaining the original layout once."""
+    with _LOCK:
+        snapshot = _snapshot_path()
+        if not snapshot.is_file():
+            snapshot.parent.mkdir(parents=True, exist_ok=True)
+            snapshot.write_bytes(_path().read_bytes())
+        by_iid = {inst["iid"]: inst for inst in base}
+        instances = read_bench()
+        for inst in instances:
+            source = by_iid.get(inst["iid"])
+            if source is None:
+                continue
+            inst["settled"] = poses[inst["iid"]]
+            if inst["iid"] == target_iid:
+                inst["placement"] = placement.model_dump()
         _write(instances)
 
 
