@@ -16,6 +16,14 @@ frames.json. Statuses: queued -> running -> done | failed.
     python -m llm_policy_maker.inference say <cid> "text"
     python -m llm_policy_maker.inference finish <cid> --success|--fail "summary"
 
+An infer command is tried as a plan of saved skills first (planner.py): one
+decision, then the skills run with no further reasoning. Only when no saved
+skill covers the command does the session drive it step by step as above.
+    python -m llm_policy_maker.inference scene <cid>                 # planner instructions, measured table, camera images
+    python -m llm_policy_maker.inference plan <cid> --file plan.json # validate, run, check and close the command
+`plan` stops at the first failing step and closes the command with the
+reason; a plan it rejects before running (exit code 2) leaves the command open.
+
 Learn commands (mode "learn", from the Learn new skill panel) add two steps
 before finish: the session writes the routine as one function and
     python -m llm_policy_maker.inference verify-skill <cid> --file skill.py --call "pick_up('cube')" --target <iid>
@@ -38,11 +46,14 @@ import time
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1] / "inference"
-# The agent SDK drives the Panda only, on the upload bench.
-ROBOT = "franka_panda"
+# The agent SDK drives any robot with a binding (agent/bindings.py), on the upload bench.
+ROBOT = "franka_panda"  # the default
 SCENE = "upload_bench"
 FPS = 20  # AgentEnv control rate; one frame per control tick
 MODES = ("infer", "learn", "offline")  # offline: saved skills only, run by the server (offline.py)
+# Who runs an infer/learn command: a Claude Code session watching the queue,
+# or the server itself through the API connected in the sidebar (api_agent.py).
+AGENTS = ("claude_code", "api")
 _CID = re.compile(r"[0-9a-f]{12}\Z")
 _LOCK = threading.Lock()
 # `wait` touches this file every poll; the browser uses it to say whether a
@@ -110,18 +121,27 @@ def _continued_bench(continue_from: str | None, revision: str) -> tuple[list[dic
 
 
 def create_command(text: str, robot: str, scene: str, mode: str = "infer",
-                   continue_from: str | None = None) -> dict:
+                   continue_from: str | None = None, agent: str = "claude_code",
+                   llm: dict | None = None) -> dict:
     """`continue_from` = the previous command in the same chat: this one then
-    starts where that run left the objects instead of from the saved layout."""
+    starts where that run left the objects instead of from the saved layout.
+    agent "api": the server runs it (status starts "running", so the Claude
+    Code watcher never claims it); `llm` = {provider, model} for the record."""
     from llm_policy_maker import bench
 
     text = text.strip()
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}")
+    if agent not in AGENTS:
+        raise ValueError(f"agent must be one of {AGENTS}")
+    if mode == "offline":
+        agent = None
     if not text:
         raise ValueError("command is empty")
-    if robot != ROBOT or scene != SCENE:
-        raise ValueError("inference currently runs the Franka Panda on the Upload bench scene")
+    from llm_policy_maker.agent.bindings import BINDINGS
+    if robot not in BINDINGS or scene != SCENE:
+        raise ValueError("inference runs on the Upload bench scene, with a robot the agent SDK supports "
+                         f"({', '.join(sorted(BINDINGS))})")
     revision = bench.revision()
     chained, note = _continued_bench(continue_from, revision)
     instances = bench.placeable_instances()
@@ -132,7 +152,8 @@ def create_command(text: str, robot: str, scene: str, mode: str = "infer",
     cid = uuid.uuid4().hex[:12]
     messages = [{"role": "system", "text": note, "t": _now()}] if note else []
     cmd = {"id": cid, "mode": mode, "text": text, "robot": robot, "scene": scene,
-           "status": "running" if mode == "offline" else "queued",
+           "agent": agent, "llm": llm if agent == "api" else None,
+           "status": "running" if mode == "offline" or agent == "api" else "queued",
            "created_at": _now(), "bench": instances, "bench_revision": revision,
            "continued_from": continue_from if chained is not None else None,
            "objects": [{"iid": i["iid"], "name": names[i["iid"]]} for i in instances],
@@ -198,14 +219,27 @@ def say(cid: str, text: str, role: str = "assistant") -> dict:
     return _update(cid, lambda c: c["messages"].append({"role": role, "text": text, "t": _now()}))
 
 
+def set_progress(cid: str, **progress) -> dict:
+    """API runs: turn count and running cost, shown in the browser's status line."""
+    return _update(cid, lambda c: c.setdefault("progress", {}).update(progress))
+
+
+def attach(cid: str, **fields) -> dict:
+    """Keep extra fields on the command (e.g. the planner's measured table)."""
+    return _update(cid, lambda c: c.update(fields))
+
+
 def session_dir(cid: str) -> Path:
     return _dir(cid) / "session"
 
 
 def start(cid: str, task_id: str = "free", target_iid: str | None = None,
-          receiver_iid: str | None = None) -> dict:
+          receiver_iid: str | None = None, goals: list[dict] | None = None,
+          max_sim_seconds: float = 30.0) -> dict:
     """Open the drive session for this command on its bench snapshot.
-    place_on also needs the receiver (the object the target goes on/in)."""
+    place_on also needs the receiver (the object the target goes on/in);
+    task "plan" takes the planner's end-state goals and a longer sim budget
+    (one skill's worth per step)."""
     from llm_policy_maker.agent.drive import start_session
 
     cmd = read_command(cid)
@@ -216,7 +250,8 @@ def start(cid: str, task_id: str = "free", target_iid: str | None = None,
         if iid and iid not in iids:
             raise ValueError(f"no object {iid} on this command's table")
     out = start_session(None, session_dir(cid), task_id=task_id, bench=cmd["bench"],
-                        target_iid=target_iid, instruction=cmd["text"], receiver_iid=receiver_iid)
+                        target_iid=target_iid, instruction=cmd["text"], receiver_iid=receiver_iid,
+                        robot=cmd.get("robot", ROBOT), goals=goals, max_sim_seconds=max_sim_seconds)
     _update(cid, lambda c: c.update(task=task_id, target_iid=target_iid, receiver_iid=receiver_iid))
     return out
 
@@ -379,6 +414,11 @@ def main(argv=None) -> None:
     sv.add_argument("--doc", required=True)
     sh = sub.add_parser("show")
     sh.add_argument("cid")
+    sc = sub.add_parser("scene", help="what a session needs to write a plan of saved skills")
+    sc.add_argument("cid")
+    pl = sub.add_parser("plan", help="run a plan of saved skills and close the command")
+    pl.add_argument("cid")
+    pl.add_argument("--file", required=True, help='JSON: {"steps": [...], "unsupported": ""}')
     args = parser.parse_args(argv)
 
     if args.cmd == "wait":
@@ -405,6 +445,17 @@ def main(argv=None) -> None:
         print(json.dumps(out, indent=2))
     elif args.cmd == "save-skill":
         print(json.dumps(save_skill(args.cid, args.name, args.doc), indent=2))
+    elif args.cmd in ("scene", "plan"):
+        from llm_policy_maker import planner
+        try:
+            if args.cmd == "scene":
+                print(json.dumps(planner.brief(args.cid), indent=2))
+            else:
+                cmd = planner.submit(args.cid, json.loads(Path(args.file).read_text(encoding="utf-8")))
+                print(json.dumps(cmd["result"], indent=2))
+        except (planner.PlanError, json.JSONDecodeError) as exc:
+            print(json.dumps({"error": str(exc)}))
+            return 2
     else:
         print(json.dumps(read_command(args.cid), indent=2))
 

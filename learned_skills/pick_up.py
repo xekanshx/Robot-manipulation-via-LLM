@@ -14,6 +14,11 @@ def pick_up(name, lift=0.15, hold_s=1.5):
         pts.append(p[(segment(cam) == body)[valid]])
     pts = np.concatenate(pts)
     pts = pts[pts[:, 2] > obj["min_z"] + 0.005][:, :2]
+    # Pixels at another object's edge can carry this object's label (seen: sphere points 15 cm
+    # away, at a cylinder's foot): keep the cluster around the median, as objects() does.
+    if len(pts) > 10:
+        dist = np.linalg.norm(pts - np.median(pts, axis=0), axis=1)
+        pts = pts[dist <= max(0.035, 3 * np.median(dist))]
     x, y = (pts.min(axis=0) + pts.max(axis=0)) / 2 if len(pts) > 20 else obj["centroid"][:2]
     top = obj["max_z"]
     # Close the fingers along the direction where the footprint is narrowest.

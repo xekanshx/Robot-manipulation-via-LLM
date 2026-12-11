@@ -283,6 +283,8 @@ schema/validator, executor, sessions) and a useful reference for patterns.
   at send time) and `frames.json` once finished. API: `POST /api/inference/commands {text, robot, scene}`
   (Panda on upload_bench only, else 422), `GET /api/inference/commands/{id}`, `GET .../{id}/frames`,
   `GET /api/inference/watcher`. The browser polls every 1 s and shows whether a session is watching.
+  No queuing (2026-12-11): an infer/learn command for Claude Code with no live watcher gets
+  409 "Claude Code not connected." and nothing is stored; the chat shows that line.
 - **Chained commands (2026-12-11):** within one chat the table follows the commands. `finish` stores
   `final_bench` on the command (the bench snapshot with each object's `settled` pose replaced by where the
   run left it). The browser keeps the last finished, played command id in memory and sends it as
@@ -304,6 +306,9 @@ schema/validator, executor, sessions) and a useful reference for patterns.
   the snapshot -> `agent.drive step --session inference/<cid>/session` per action ->
   `inference say <cid> "..."` for progress -> `inference finish <cid> --success|--fail "summary"` replays the
   session into one pose frame per 20 Hz tick, which the browser plays back. Then restart `wait`.
+  Since 2026-12-11 the session tries a plan first: `inference scene <cid>` then
+  `inference plan <cid> --file plan.json` runs saved skills and finishes the command by itself; the
+  step-by-step loop above is for commands no saved skill covers (see "Planner" below).
 - **Agent on the bench:** `AgentEnv(bench=..., target_iid=...)` builds the saved table (bodies `bench_<iid>`);
   `objects()` adds `name` ("cup #2") and `movable` for table objects; collision checks treat every bench
   object as an object, and any object in finger contact as carried. Task `free` takes the command text as
@@ -425,8 +430,9 @@ Brief: `.claude/plans/brief_general_manipulation.md` (steps 1-3 of its plan; ste
 
 ## Offline inference (2026-12-10)
 
-- **Switch:** "Offline" checkbox at the top of the Inference panel (hidden in Learn mode), kept in
-  `localStorage` (`lpm.offline`). With it on, the browser posts the command with `mode: "offline"`.
+- **Switch:** "Offline" in the Inference panel's agent switch (see Connect via API; until 2026-12-11 a
+  checkbox kept in `localStorage` `lpm.offline`, still read once as the initial choice). With it on, the
+  browser posts the command with `mode: "offline"`.
 - **Server:** `inference.create_command` stores offline commands as `running` (so the Claude Code
   watcher never claims them) and `app.py` runs `offline.run(cid)` in a thread. No LLM is called.
 - **`llm_policy_maker/offline.py`:** `plan(text, objects, skills)` is a fixed rule-based parser that
@@ -498,6 +504,38 @@ Learned from the browser's Learn panel ("place one object on top or inside the c
 - **Tests:** `tests/test_place_on.py` (checker on a hand-built model, two-object randomization within
   reach, offline parsing).
 
+
+## Connect via API (2026-12-11)
+
+- **Sidebar "Connect via API"** (`index.html` `#api-block`): provider (Anthropic / OpenAI / AWS Bedrock),
+  key fields (API key; or Bedrock access key ID + secret + optional session token + region, or an AWS
+  profile name), model (dropdown of that provider's models, `llm_connect.MODELS`; each has a built-in
+  $/MTok price in `KNOWN_PRICES`, and only listed models connect), effort (low/medium/high), cost cap per
+  command (default $5). The provider list is in the HTML, so it shows even before `/api/llm` answers.
+  `POST /api/llm/connect`
+  checks the credentials with a free call (Anthropic/OpenAI `models.retrieve(model)`, Bedrock STS
+  `GetCallerIdentity`) and keeps them in server memory only (`llm_policy_maker/llm_connect.py`);
+  `GET /api/llm` returns the connection without the key (a `…abcd` hint); `POST /api/llm/disconnect`
+  forgets it. A server restart forgets it too. The browser clears the key fields after connecting.
+- **Agent switch** (replaces the Offline checkbox): Offline / Claude Code / API under the panel header,
+  per panel (`lpm.agent.infer`, `lpm.agent.learn`; Offline hidden in Learn; API disabled until connected,
+  locked while a command runs). Commands carry `agent: "claude_code" | "api"`.
+- **Server (`llm_policy_maker/api_agent.py`):** API commands are stored `running` (the watcher never claims
+  them) and `api_agent.run(cid)` runs in a thread: one planning call first (inference commands, see
+  "Planner" below); if no saved skill covers the command, `inference.start(cid, "free")`, then a tool loop
+  through `agent/providers.py` (one `turn()` shape for Anthropic first-party with server-side refusal
+  fallback, Bedrock Mantle with the client-side fallback middleware, and the OpenAI Responses API (GPT-6.x calls tools only there; stateless `store=False`, output items
+  incl. encrypted reasoning passed back unchanged), whose
+  camera images follow the function results as one user message). `run_python` steps run on one open env
+  (`drive.LiveSession`) and are recorded like `step_session`, so `inference.finish` replays them into
+  frames. Learn commands add `verify_skill` / `save_skill` tools that call `inference.verify_skill` /
+  `save_skill` (the 80% gate is unchanged). Stops at done(), end of turn, the cost cap, 30 turns,
+  15 min, or the 30 s sim budget. `progress` (turns, cost) on the command feeds the status line.
+- **Known gaps:** inference runs task "free" (no privileged checker; the agent's done() decides), as the
+  Claude Code path does unless the session picks a checker. Cost is estimated from token usage and the
+  built-in model prices (Bedrock bills separately). No cancel button.
+- **Tests:** `tests/test_api_agent.py` (fake clients; no paid calls).
+
 ## Per-robot SDK bindings and `pick_any` for every robot (2026-12-11)
 
 - **Bindings** `llm_policy_maker/agent/bindings.py`: one class per robot with the same interface
@@ -558,3 +596,66 @@ Learned from the browser's Learn panel ("place one object on top or inside the c
   Every number has its reason in `why`.
 - **Tests:** `tests/test_skill_limits.py`.
 
+## Planner: one model call, then saved skills (2026-12-11)
+
+- **What:** `llm_policy_maker/planner.py`. A command becomes a short plan of saved-skill calls; the server
+  runs the plan with no model calls while the robot moves. It sits between Offline (one phrase, one
+  skill) and the full agent (the model writes robot code step by step, 20-35 calls). No new switch: it is
+  the first thing both agent modes try.
+  - **API:** `api_agent._plan_first` measures the table (`planner.look`: a throwaway `AgentEnv`, camera
+    measurements + the two fixed camera images) and makes one call with a single strict tool,
+    `submit_plan` (`planner.request_plan`), on the connected model and effort. Then `planner.run`.
+    Skipped when the robot has no saved skills or the table is empty.
+  - **Claude Code:** `inference scene <cid>` prints the same instructions and table and saves the two
+    images under `inference/<cid>/scene/`; the session writes `plan.json` and runs
+    `inference plan <cid> --file plan.json` (`planner.submit`). A rejected plan prints `{"error": ...}`,
+    exits 2 and leaves the command open.
+- **Plan:** `{"steps": [...], "unsupported": ""}`, at most 8 steps (`MAX_STEPS`). Actions are a fixed list
+  mapped to the robot's saved skills (`available_actions`); an action whose skill isn't saved isn't offered.
+
+  | Action | Runs | End-state check (`tasks.check_goal`) |
+  |---|---|---|
+  | `pick_up(object)`, last step only | `pick_any`, else `pick_up` | `held`: gripper holds it, ≥ 5 cm above its start |
+  | `place_at(object, xy)` | `place_at` | `at`: footprint centre within 2 cm of xy, upright, at rest |
+  | `place_on(object, ref)` | `place_on` | `on`: the existing `place_on` checker |
+  | `place_beside(object, ref, relation)` | `place_at` at a spot chosen at run time | `beside`: footprints ≤ 12 cm apart, within 45° of the stated side |
+
+  Relations: `left_of`, `right_of`, `in_front_of`, `behind`, `next_to`, in the **robot's** frame
+  (`tasks.RELATION_DIRS`: every bench mount faces +x, so left = +y, right = −y, in front of = −x toward
+  the robot, behind = +x). `parse_plan` validates names, relations, reach and table edges before anything
+  moves.
+- **Run (`planner.run`):** task `plan` (new in `tasks.py`; `goals` stored in `session.json`), sim budget
+  30 s per step. Per step, each as its own recorded `LiveSession` step so the replay stays bit-identical:
+  1. `home()` (later steps), so the arm is out of the cameras' way.
+  2. Place steps measure the table again from the cameras (`PERCEIVE_CODE`), so a step starts from where
+     the previous one left things, not from the plan-time snapshot.
+  3. `place_beside`: `beside_spots` lists free spots on that side (3 cm gap, then up to 30° off-axis, then
+     up to 6 cm farther; free = on the table, in reach, footprints 1.5 cm clear of every object).
+  4. Gripper-clearance probe (`PROBE_CODE`, the SDK's own `check_collision`): the open gripper coming
+     down on each spot at four turns (0, ±45°, 90°). `pick_spot` takes the first spot clear at every turn;
+     else the one clear at the most turns, with a "Tight spot" chat line; else the step fails. Added
+     because `place_at` next to a 22 cm bottle hit it with the wrist.
+  5. The skill call, then that step's `check_goal`.
+- **Failure (user decision):** the run stops at the first step that errors or misses its check. The chat
+  says which step, why, and how many had finished; objects stay where they are (`final_bench`), so the
+  next command continues from there. No re-plan, no hand-over to the agent mid-run.
+- **Hand-over before running:** a plan with `unsupported` set (or no tool call) goes to the step-by-step
+  agent, with the planning call counted in its turns and cost. A plan that fails validation ends the API
+  command ("The plan can't be run: ... Nothing was moved.").
+- **UI:** the status line shows `step N of M` while a plan runs; the Claude Code and API switch tooltips
+  say saved skills are planned first.
+- **`pick_up` fix found by this work:** on a table with other objects, camera pixels at a neighbour's edge
+  can carry the wrong label; the sphere's grasp centre was 54 mm off. `learned_skills/pick_up.py` now keeps
+  only the point cluster around the median (as `objects()` does). Re-verified through `learned_skills.verify`
+  and re-saved: sphere 1/10 → 10/10, bottle and cylinder 4 10/10 unchanged, cup refused before moving
+  (7.5 cm across, gripper opens 8 cm).
+- **Limits:**
+  - `place_at` / `place_beside` use `pick_up` only (no `pick_any` fallback), so anything over ~7.5 cm
+    across can't be placed beside things, though `place_on` and `pick_up` (via `pick_any`) handle it.
+  - A "tight" spot can still fail in the air: the probe can't know how the grasp will turn the gripper.
+  - The action list is fixed: a newly learned skill is not usable in plans until an action is added for it.
+  - Other robots have only `pick_any`, so their plans are pick-only.
+  - Offline is unchanged (one skill per phrase; it does not use the relations).
+  - `place_at` and `place_on` keep verification records made before the `pick_up` fix.
+- **Tests:** `tests/test_planner.py` (validation, spot geometry, the goal checker, both paths end to end
+  with fake clients, the stop-and-report path).

@@ -33,6 +33,8 @@ Read STATUS.md first to see where the project stands. Keep entries short and dat
 .venv\Scripts\python.exe -m llm_policy_maker.skills.shadow_pick_place <object_id> [--sweep]
 .venv\Scripts\python.exe -m llm_policy_maker.agent.run <object_id> --task lift|place_at [--fake-script f.py]
 .venv\Scripts\python.exe -m llm_policy_maker.agent.drive start|step|status|finish --session sessions/<name>
+.venv\Scripts\python.exe -m llm_policy_maker.inference scene <cid>                 # planner: table + instructions for a plan
+.venv\Scripts\python.exe -m llm_policy_maker.inference plan <cid> --file plan.json  # planner: run saved skills, finishes the command
 ```
 
 Packages sit at the repo root (no `src/`), so run everything from the root.
@@ -40,7 +42,9 @@ Packages sit at the repo root (no `src/`), so run everything from the root.
 ## Standing rules
 
 - **The user owns structural decisions.** Never assume a missing detail; ask.
-- **Paid LLM calls (Amazon Bedrock, AWS profile `mujoco-sim`) only when the user asks.** Routine agent tests use
+- **Paid LLM calls (Amazon Bedrock, AWS profile `mujoco-sim`; or a key the user enters under Connect via API)
+  only when the user asks.** A command the user sends with the API agent switch counts as asking; Claude never
+  enters keys or sends API-agent commands itself (tests use fake clients). Routine agent tests use
   driver mode (`agent.drive`). Keys live only in `~/.aws/credentials`, never in the repo.
 - **UI and visual checks are the user's.** Claude reviews code, re-runs tests, and hands over a click-checklist;
   it does not drive the browser itself.

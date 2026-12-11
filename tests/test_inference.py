@@ -49,14 +49,21 @@ def test_inference_queue_runs_on_the_bench(tmp_path, monkeypatch):
     second = bench.add_instance(box["id"])
     client = TestClient(app_module.app)
 
+    # No Claude Code session watching: refused, nothing queued.
+    body = {"text": "pick up cube #2", "robot": "franka_panda", "scene": "upload_bench"}
+    refused = client.post("/api/inference/commands", json=body)
+    assert refused.status_code == 409 and refused.json()["detail"] == "Claude Code not connected."
+    assert inference.wait(timeout_s=0) is None  # also starts the watcher heartbeat
     bad = client.post("/api/inference/commands",
                       json={"text": "pick up the cube", "robot": "franka_panda", "scene": "chem_lab"})
     assert bad.status_code == 422
-    sent = client.post("/api/inference/commands",
-                       json={"text": "pick up cube #2", "robot": "franka_panda", "scene": "upload_bench"})
+    learn = client.post("/api/inference/commands", json={**body, "mode": "learn"})
+    assert learn.status_code == 200, learn.text
+    assert inference.wait(timeout_s=0)["id"] == learn.json()["id"]  # learn panel, same rule
+    sent = client.post("/api/inference/commands", json=body)
     assert sent.status_code == 200, sent.text
     cid = sent.json()["id"]
-    assert sent.json()["watcher"] is False
+    assert sent.json()["watcher"] is True
     assert client.get(f"/api/inference/commands/{cid}").json()["status"] == "queued"
 
     claimed = inference.wait(timeout_s=0)

@@ -25,7 +25,7 @@ from llm_policy_maker.export import export, texture_files
 from llm_policy_maker.robots import ROBOTS, build, robot_info
 from llm_policy_maker.scenes import SCENES
 from llm_policy_maker.skills import SKILLS, match_skill, skills_for, wants_followup_not_in_skill
-from llm_policy_maker import inference
+from llm_policy_maker import inference, llm_connect
 from llm_policy_maker.uploads import (dedupe_names, read_object, list_objects, save_upload, MAX_UPLOAD_BYTES,
                                       Placement, object_dir, read_placement, save_placement)
 from llm_policy_maker.placement import settle, settle_bench
@@ -423,21 +423,69 @@ class InferenceRequest(BaseModel):
     scene: str
     mode: str = "infer"  # "learn" = Learn new skill panel; "offline" = saved skills, no LLM
     continue_from: str | None = None  # previous command in this chat: start where it left the table
+    agent: str = "claude_code"  # infer/learn: "claude_code" (watcher session) or "api" (Connect via API)
 
 
 @app.post("/api/inference/commands")
 def create_inference_command(req: InferenceRequest) -> dict:
     """Queue a command for the coding agent (a Claude Code session watching
-    with `python -m llm_policy_maker.inference wait`)."""
+    with `python -m llm_policy_maker.inference wait`), or with agent "api"
+    run it here through the connected LLM API."""
+    conn = None
+    if req.mode != "offline" and req.agent == "api":
+        conn = llm_connect.current()
+        if conn is None:
+            raise HTTPException(409, "No API is connected. Open Connect via API in the sidebar first.")
+    elif req.mode != "offline" and not inference.watcher_alive():
+        # No queuing: with no Claude Code session watching, refuse (user decision 2026-12-11).
+        raise HTTPException(409, "Claude Code not connected.")
     try:
-        cmd = inference.create_command(req.text, req.robot, req.scene, req.mode, req.continue_from)
+        cmd = inference.create_command(req.text, req.robot, req.scene, req.mode, req.continue_from,
+                                       agent=req.agent if req.mode != "offline" else "claude_code",
+                                       llm={"provider": conn.provider, "model": conn.model} if conn else None)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     if req.mode == "offline":
         # No agent involved: the server parses the text and runs a saved skill.
         from llm_policy_maker import offline
         threading.Thread(target=offline.run, args=(cmd["id"],), daemon=True).start()
+    elif conn is not None:
+        from llm_policy_maker import api_agent
+        threading.Thread(target=api_agent.run, args=(cmd["id"],), daemon=True).start()
     return {"id": cmd["id"], "status": cmd["status"], "watcher": inference.watcher_alive()}
+
+
+class LlmConnectRequest(BaseModel):
+    provider: str
+    api_key: str | None = None
+    aws_access_key_id: str | None = None
+    aws_secret_access_key: str | None = None
+    aws_session_token: str | None = None
+    aws_region: str | None = None
+    aws_profile: str | None = None
+    model: str | None = None
+    effort: str = "high"
+    max_cost_usd: float = llm_connect.DEFAULT_MAX_COST_USD
+
+
+@app.get("/api/llm")
+def llm_status() -> dict:
+    """The connected API (never the key itself) plus the form's suggestions."""
+    return {**llm_connect.status(), "options": llm_connect.suggestions()}
+
+
+@app.post("/api/llm/connect")
+def llm_connect_api(req: LlmConnectRequest) -> dict:
+    """Check the credentials with a free call and keep them in this process's memory only."""
+    try:
+        return llm_connect.connect(**req.model_dump())
+    except llm_connect.ConnectError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/llm/disconnect")
+def llm_disconnect_api() -> dict:
+    return llm_connect.disconnect()
 
 
 @app.get("/api/inference/commands/{cid}")

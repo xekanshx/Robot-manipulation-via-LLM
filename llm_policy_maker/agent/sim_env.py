@@ -123,6 +123,8 @@ class AgentEnv:
         self.settle_report = self._settle()
         # Every movable object's resting orientation (checkers: did it tip?).
         self.initial_quats = {b: self.data.xquat[b].copy() for b in self.object_bodies}
+        # ... and where it rested (plan goals: was it lifted?).
+        self.initial_positions = {b: self.data.xpos[b].copy() for b in self.object_bodies}
         if self.object_body is not None:
             self.initial_object_pos = self.data.xpos[self.object_body].copy()
             self.initial_object_quat = self.data.xquat[self.object_body].copy()

@@ -61,6 +61,42 @@
         </form>
       </div>
 
+      <div id="api-block">
+        <button id="api-toggle" class="dd-trigger" type="button" aria-expanded="false" aria-controls="api-panel">
+          <span class="dd-text"><span class="dd-title">Connect via API</span><span class="dd-value" id="api-value">Not connected</span></span>
+          <span id="api-dot" class="api-dot" aria-hidden="true"></span>
+        </button>
+        <div id="api-panel" hidden>
+          <div id="api-connected" hidden>
+            <p id="api-summary"></p>
+            <button id="api-disconnect" type="button">Disconnect</button>
+          </div>
+          <form id="api-form" autocomplete="off">
+            <label>Provider <select id="api-provider">
+              <option value="anthropic">Anthropic</option>
+              <option value="openai">OpenAI</option>
+              <option value="bedrock">AWS Bedrock</option>
+            </select></label>
+            <label id="api-key-field">API key <input id="api-key" type="password" autocomplete="off" spellcheck="false" /></label>
+            <div id="api-aws-fields" hidden>
+              <label>Access key ID <input id="api-aws-id" type="text" autocomplete="off" spellcheck="false" /></label>
+              <label>Secret access key <input id="api-aws-secret" type="password" autocomplete="off" spellcheck="false" /></label>
+              <label>Session token (optional) <input id="api-aws-token" type="password" autocomplete="off" spellcheck="false" /></label>
+              <label>Region <input id="api-aws-region" type="text" value="us-east-1" spellcheck="false" /></label>
+              <label>Or an AWS profile instead of keys <input id="api-aws-profile" type="text" placeholder="e.g. mujoco-sim" spellcheck="false" /></label>
+            </div>
+            <label>Model <select id="api-model" required></select></label>
+            <div class="api-row">
+              <label>Effort <select id="api-effort"><option>low</option><option>medium</option><option selected>high</option></select></label>
+              <label>Cost cap ($ / command) <input id="api-cap" type="number" min="0.01" step="0.01" value="5" required /></label>
+            </div>
+            <p class="api-note">The key stays in the app's memory only (re-enter it after a restart). Commands sent with the agent switch on API are billed to this account.</p>
+            <button id="api-submit" type="submit">Connect</button>
+          </form>
+          <div id="api-status" role="status"></div>
+        </div>
+      </div>
+
       <button id="learn-skill" class="dd-trigger action" type="button" aria-expanded="false" aria-controls="infer-panel">
         <span class="dd-text"><span class="dd-title">Learn new skill</span></span>
         <span class="dd-chevron side" aria-hidden="true"></span>
@@ -96,14 +132,16 @@
   <aside id="infer-panel" aria-label="Inference" hidden inert>
     <header class="infer-head">
       <h2 id="infer-title">Inference</h2>
-      <label id="offline-toggle" class="offline-toggle" title="Run with saved skills only, no LLM">
-        <input id="offline-mode" type="checkbox" /> Offline
-      </label>
       <span id="infer-agent" class="agent-pill" hidden></span>
       <button id="infer-close" class="panel-toggle" type="button" aria-label="Close inference panel" title="Close">
         <svg viewBox="0 0 16 16" aria-hidden="true"><line x1="4" y1="4" x2="12" y2="12" /><line x1="12" y1="4" x2="4" y2="12" /></svg>
       </button>
     </header>
+    <div id="agent-switch" class="agent-switch" role="radiogroup" aria-label="Who runs the command">
+      <label id="agent-offline" title="Saved skills only, no LLM"><input type="radio" name="agent" value="offline" /> Offline</label>
+      <label title="A Claude Code session watching the queue. It plans with saved skills first."><input type="radio" name="agent" value="claude_code" /> Claude Code</label>
+      <label id="agent-api" title="The LLM connected in the sidebar (billed). One planning call, then saved skills; full step-by-step control only when no saved skill fits."><input type="radio" name="agent" value="api" /> API</label>
+    </div>
     <div id="skill-list" hidden></div>
     <div id="chat-log" class="chat-log" aria-live="polite"></div>
     <div id="learn-log" class="chat-log" aria-live="polite" hidden></div>

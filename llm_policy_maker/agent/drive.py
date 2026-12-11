@@ -55,8 +55,10 @@ def _build(session, data, *, recorder=None):
         if recorder is not None:
             recorder.hook(env, state, action)
 
-    task = make_task(data["task"], data["variant"], data.get("instruction"), data.get("receiver_iid"))
+    task = make_task(data["task"], data["variant"], data.get("instruction"), data.get("receiver_iid"),
+                     goals=data.get("goals"))
     env = AgentEnv(data.get("object_id"), bench=data.get("bench"), target_iid=data.get("target_iid"),
+                   robot_id=data.get("robot", "franka_panda"),
                    resolution=tuple(settings["resolution"]),
                    video_resolution=tuple(settings["video_resolution"]),
                    max_sim_seconds=settings["max_sim_seconds"], recorder_hook=hook,
@@ -87,28 +89,29 @@ def _replay(session, data, *, recorder=None):
 def start_session(object_id, session, *, task_id="lift", variant="default",
                   max_sim_seconds=30, resolution=(640, 480), video_resolution=(256, 256),
                   memory_dir="agent_memory", bench=None, target_iid=None, instruction=None,
-                  receiver_iid=None):
+                  receiver_iid=None, robot="franka_panda", goals=None):
     """object_id=None with `bench` (upload-bench instances) runs on the saved
     table; `instruction` replaces the canned task wording (task "free" has no
     checker; "lift"/"place_at"/"place_on" need `target_iid` on the bench,
-    "place_on" also `receiver_iid`)."""
+    "place_on" also `receiver_iid`; "plan" takes the planner's end-state
+    `goals`, see tasks.check_goal)."""
     session = Path(session)
     if (session / "session.json").exists():
         raise FileExistsError(f"session already exists: {session}")
-    if bench is not None and task_id != "free" and not target_iid:
+    if bench is not None and task_id not in ("free", "plan") and not target_iid:
         raise ValueError(f"task '{task_id}' on the bench needs target_iid")
-    task = make_task(task_id, variant, instruction, receiver_iid)
+    task = make_task(task_id, variant, instruction, receiver_iid, goals=goals)
     memory = Path(memory_dir)
     notes = (memory / "notes.md").read_text(encoding="utf-8") if (memory / "notes.md").exists() else ""
     library = (memory / "library.py").read_text(encoding="utf-8") if (memory / "library.py").exists() else ""
     from llm_policy_maker.learned_skills import library_source
-    library = library + "\n" + library_source()  # verified learned skills, callable by name
+    library = library + "\n" + library_source(robot)  # this robot's verified learned skills
     data = {"object_id": object_id, "task": task_id, "variant": task.variant,
             "bench": bench, "target_iid": target_iid, "instruction": instruction,
-            "receiver_iid": receiver_iid,
+            "receiver_iid": receiver_iid, "robot": robot, "goals": goals,
             "settings": {"max_sim_seconds": max_sim_seconds, "resolution": list(resolution),
                          "video_resolution": list(video_resolution), "memory_dir": str(memory.resolve())},
-            "system_prompt": system_prompt(task, max_sim_seconds, notes),
+            "system_prompt": system_prompt(task, max_sim_seconds, notes, robot),
             "library_source": library, "steps": [], "initial_images": [], "finished": False}
     _, env, sdk, _ = _build(session, data)
     try:
@@ -148,6 +151,40 @@ def step_session(session, code):
         return output
     finally:
         env.close()
+
+
+class LiveSession:
+    """step_session without the replay: one env stays open for the whole run
+    (the server's API agent), and every step is recorded in session.json the
+    same way, so `finish`/`_replay` reproduce it hash-checked."""
+
+    def __init__(self, session):
+        self.session = Path(session)
+        self.data = _read(self.session)
+        if self.data["finished"] or self.data["steps"]:
+            raise RuntimeError("a live session must start from a fresh session")
+        self.task, self.env, self.sdk, self.interpreter = _build(self.session, self.data)
+        self.sdk.memory_writes = True
+        self.sdk.capture_images = True
+
+    def step(self, code):
+        """Returns the step output (as step_session) and the base64 image blocks."""
+        started = time.perf_counter()
+        result = self.interpreter.run(code)
+        number = len(self.data["steps"]) + 1
+        paths = _save_images(result["images"], self.session / "steps" / f"{number:03d}")
+        output = {"stdout": result["stdout"], "error": result["error"],
+                  "sim_time_used_s": float(self.env.data.time - self.env.start_time),
+                  "sim_time_remaining_s": self.env.remaining, "images": paths,
+                  "wall_seconds": time.perf_counter() - started}
+        self.data["steps"].append({"code": code, "state_hash": _hash_state(self.env), "error": result["error"],
+                                   "result": output})
+        _write_json(self.session / "steps" / f"{number:03d}" / "result.json", output)
+        _write_json(self.session / "session.json", self.data)
+        return output, result["images"]
+
+    def close(self):
+        self.env.close()
 
 
 def status_session(session):

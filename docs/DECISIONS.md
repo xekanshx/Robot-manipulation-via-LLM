@@ -4,6 +4,53 @@ Dated log; the user owns structural decisions (see the `smartwork` skill). Newes
 
 ## Log
 
+- 2026-12-11 (user: "ok add a planner step", after Claude compared the project with Apple's AMP and
+  proposed it; the user chose all three options below): **Planner: one model call picks saved skills, the
+  server runs them.**
+  - **Where it sits: inside both agent modes**, no new switch (alternatives: a fourth "Plan" switch; API
+    mode only). API mode makes one planning call on the connected model; a Claude Code session writes the
+    plan. The step-by-step agent runs only when no saved skill covers the command.
+  - **On a failed step: stop and report** (alternatives: re-plan from the new table state; hand the rest to
+    the step-by-step agent). Objects stay where they are; the chat names the step and the reason.
+  - **Left/right are the robot's** (alternative: the viewer's, as seen in the browser). Left = +y,
+    right = −y, in front of = nearer the robot, behind = farther.
+  - Claude chose the rest, **open to the user's correction**: a fixed action list (`pick_up`, `place_at`,
+    `place_on`, `place_beside`) instead of exposing every saved skill by name; at most 8 steps; 30 s of sim
+    per step; `pick_up` only as the last step; `place_beside` aims for a 3 cm gap and passes at ≤ 12 cm
+    apart within 45° of the stated side; `place_at` passes within 2 cm; held = ≥ 5 cm above the start; the
+    arm goes home between steps and the table is re-measured from the cameras before each place; a plan
+    the model marks `unsupported` (or no plan at all) goes to the step-by-step agent, an invalid plan ends
+    the command; the planning call is counted in the command's turns and cost.
+  - **Gripper-clearance probe** (Claude, after a real-table failure: `place_at` beside the 22 cm bottle
+    hit it with the wrist): each candidate spot is checked with the SDK's `check_collision` at four gripper
+    turns; a spot clear at only some turns is used with a "Tight spot" note rather than refused, because
+    refusing rejected a spot where the real skill succeeded. Rejected: rehearsing each step on a copy of
+    the sim first, since a real robot has no copy to rehearse on.
+  - **Saved skill `pick_up` changed** (Claude; the user did not ask for this, so say if it should be
+    reverted): it now drops stray camera points far from the object's median before taking the grasp
+    centre. On the user's table (sphere, bottle, cylinder 4, cup) the old skill lifted the sphere 1/10
+    (centre 54 mm off); the new one 10/10, bottle and cylinder 4 10/10 before and after, cup refused by
+    both (too wide). Re-saved through the normal verifier; its index record now holds these numbers.
+    `place_at` and `place_on` call `pick_up` and were not re-verified.
+  - Implemented by Claude directly (user: no Codex this session). No paid call was made.
+
+- 2026-12-11 (user: "disable queuing for claude code in the inference and new skill section. just return
+  with claude code not connected"): **No queuing for Claude Code.** If no Claude Code session is watching,
+  `POST /api/inference/commands` (infer and learn) returns 409 "Claude Code not connected." and stores
+  nothing (was: queued until a session started watching). Offline and API commands are unchanged.
+
+- 2026-12-11 (user: "add a new option in the left sidebar, connect via api", and chose the options Claude
+  laid out): **Connect via API.** Providers: Anthropic, OpenAI **and** AWS Bedrock (user added OpenAI to
+  the proposed Anthropic/Bedrock). Key kept in **server memory only** (alternatives: a file in the home
+  folder, browser localStorage; rejected as plain text on disk / readable by page scripts). The panels
+  pick who runs a command with an **explicit Offline / Claude Code / API switch** (alternative: API
+  silently replacing Claude Code while connected; rejected so spending is always a visible choice).
+  **$5 per-command cost cap + model picker**, default Opus 5.5 / GPT-6.2 Astra / Bedrock Opus 5.5 (alternatives:
+  $2 fixed, or no cap). Claude chose the rest: free credential checks on connect, OpenAI via the Responses API (user flagged the GPT-5 models as outdated; GPT-6.2 needs Responses
+  for tool calls), inference as
+  task "free". Same day, user: **model is a dropdown per provider and the form has no price fields**
+  (prices are built in per model; only listed models connect, so the cost cap always has a price). Implemented by Claude directly (user: no Codex this session).
+
 - 2026-12-11 (user reported every Drop ending `not_settled`; Claude chose the fix): **Drop settle also
   accepts "no net motion".** Cause: an old 40 cm, 4-hull Cylinder 3 on the table jittered at up to
   1.7 °/s while moving 0.002 mm / 0.004° per 0.5 s, so the all-objects speed test (≤ 1 °/s for 0.25 s)

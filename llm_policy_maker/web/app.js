@@ -23,7 +23,15 @@ const els = {
   panelCollapse: $("panel-collapse"), panelExpand: $("panel-expand"),
   learnSkill: $("learn-skill"), startInference: $("start-inference"),
   inferPanel: $("infer-panel"), inferClose: $("infer-close"), inferAgent: $("infer-agent"),
-  inferTitle: $("infer-title"), offlineToggle: $("offline-toggle"), offlineMode: $("offline-mode"), learnLog: $("learn-log"), skillList: $("skill-list"),
+  inferTitle: $("infer-title"), agentSwitch: $("agent-switch"), agentOffline: $("agent-offline"), agentApi: $("agent-api"),
+  apiToggle: $("api-toggle"), apiValue: $("api-value"), apiDot: $("api-dot"), apiPanel: $("api-panel"),
+  apiConnected: $("api-connected"), apiSummary: $("api-summary"), apiDisconnect: $("api-disconnect"),
+  apiForm: $("api-form"), apiProvider: $("api-provider"), apiKeyField: $("api-key-field"), apiKey: $("api-key"),
+  apiAwsFields: $("api-aws-fields"), apiAwsId: $("api-aws-id"), apiAwsSecret: $("api-aws-secret"),
+  apiAwsToken: $("api-aws-token"), apiAwsRegion: $("api-aws-region"), apiAwsProfile: $("api-aws-profile"),
+  apiModel: $("api-model"), apiEffort: $("api-effort"), apiCap: $("api-cap"),
+  apiSubmit: $("api-submit"), apiStatus: $("api-status"),
+  learnLog: $("learn-log"), skillList: $("skill-list"),
   placementEditor: $("placement-editor"), placeStatus: $("place-status"),
   placeDrop: $("place-drop"), placeReset: $("place-reset"),
   modeRotate: $("mode-rotate"), modeMove: $("mode-move"),
@@ -396,29 +404,69 @@ let chainFrom = null;
 let hasSnapshot = false;
 const INFER_POLL_MS = 1000;
 
-// Offline (Inference panel only): the server runs a saved skill itself, no agent.
-const isOffline = () => panelMode === "infer" && els.offlineMode.checked;
-els.offlineMode.checked = localStorage.getItem("lpm.offline") === "1";
-els.offlineMode.addEventListener("change", () => {
-  localStorage.setItem("lpm.offline", els.offlineMode.checked ? "1" : "0");
+// Who runs a command, chosen per panel with the switch under its header:
+// "offline" (Inference only: the server runs a saved skill, no LLM),
+// "claude_code" (a Claude Code session watching the queue) or "api" (the
+// server, through the LLM connected in the sidebar; only when connected).
+let llm = { connected: false }; // GET /api/llm; never holds the key
+const AGENTS = ["offline", "claude_code", "api"];
+const agentChoice = {
+  infer: store.get("lpm.agent.infer") ?? (localStorage.getItem("lpm.offline") === "1" ? "offline" : "claude_code"),
+  learn: store.get("lpm.agent.learn") ?? "claude_code",
+};
+function currentAgent(mode = panelMode) {
+  let agent = AGENTS.includes(agentChoice[mode]) ? agentChoice[mode] : "claude_code";
+  if (agent === "offline" && mode === "learn") agent = "claude_code";
+  if (agent === "api" && !llm.connected) agent = "claude_code";
+  return agent;
+}
+const apiLabel = () => `${llm.provider_label} · ${llm.model}`;
+
+function syncAgentSwitch() {
+  const agent = activeCommand?.agent ?? currentAgent();
+  els.agentOffline.hidden = panelMode === "learn";
+  els.agentApi.title = llm.connected ? `${apiLabel()} (billed; stops at $${llm.max_cost_usd})`
+    : "Connect via API in the sidebar first";
+  for (const input of els.agentSwitch.querySelectorAll("input")) {
+    input.checked = input.value === agent;
+    // Locked while a command runs; API only once connected.
+    input.disabled = !!activeCommand || (input.value === "api" && !llm.connected);
+  }
+}
+els.agentSwitch.addEventListener("change", (e) => {
+  agentChoice[panelMode] = e.target.value;
+  store.set(`lpm.agent.${panelMode}`, e.target.value);
+  syncAgentSwitch();
   refreshWatcher();
 });
 
+const BUSY_LABEL = { offline: "Running offline…", claude_code: "Waiting for Claude Code…", api: "Running via API…" };
+
 async function sendInference(text, mode) {
-  const offline = mode === "infer" && els.offlineMode.checked;
-  setChatBusy(true, offline ? "Running offline…" : "Waiting for Claude Code…");
+  const agent = currentAgent(mode);
+  const offline = agent === "offline";
+  setChatBusy(true, BUSY_LABEL[agent]);
   try {
     const res = await fetch("/api/inference/commands", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text, robot: state.robot, scene: state.scene,
-        mode: offline ? "offline" : mode, continue_from: chainFrom }),
+        mode: offline ? "offline" : mode, agent: offline ? "claude_code" : agent, continue_from: chainFrom }),
     });
     const out = await res.json();
+    if (res.status === 409 && agent === "claude_code") {
+      // No queuing: nothing is sent unless a Claude Code session is watching.
+      addChatMessage("assistant", out.detail, mode);
+      showWatcher(false);
+      setChatBusy(false);
+      return;
+    }
     if (!res.ok) throw new Error(typeof out.detail === "string" ? out.detail : res.status);
-    activeCommand = { id: out.id, seen: 0, mode, offline };
+    activeCommand = { id: out.id, seen: 0, mode, offline, agent };
+    syncAgentSwitch();
     showWatcher(out.watcher);
-    addChatMessage("system", offline ? "Running offline with the saved skills…" : out.watcher ? "Sent to Claude Code."
-      : "Queued. No Claude Code session is watching right now; ask Claude Code to start watching and it will pick this up.", mode);
+    addChatMessage("system", offline ? "Running offline with the saved skills…"
+      : agent === "api" ? `Sent to ${apiLabel()}. Billed per token; stops at $${llm.max_cost_usd}.`
+      : "Sent to Claude Code.", mode);
     pollCommand(out.id);
   } catch (err) {
     addChatMessage("assistant", `Couldn't send that: ${err.message}`, mode);
@@ -441,11 +489,17 @@ async function pollCommand(id) {
     for (const m of cmd.messages.slice(activeCommand.seen)) addChatMessage(m.role, m.text, mode);
     activeCommand.seen = cmd.messages.length;
     showWatcher(cmd.watcher);
+    const p = cmd.progress;
+    // A plan of saved skills (planner.py) reports which step is running.
+    const step = p && p.steps ? ` step ${p.step} of ${p.steps}` : "";
+    const spent = p && p.turns != null ? ` turn ${p.turns}, $${(p.cost_usd ?? 0).toFixed(2)}` : "";
     els.status.textContent = activeCommand.offline ? "Running offline…"
-      : cmd.status === "queued" ? "Waiting for Claude Code…" : "Claude Code is working…";
+      : activeCommand.agent === "api" ? `API agent is working…${spent}${step ? `,${step}` : ""}`
+      : cmd.status === "queued" ? "Waiting for Claude Code…" : `Claude Code is working…${step}`;
     if (cmd.status === "done" || cmd.status === "failed") {
       activeCommand = null;
       setChatBusy(false);
+      syncAgentSwitch();
       if (cmd.saved_skill) loadSkills();
       await playCommand(cmd, mode);
       return;
@@ -473,14 +527,22 @@ async function playCommand(cmd, mode) {
 }
 
 function showWatcher(alive) {
-  els.inferAgent.hidden = state.scene !== "upload_bench" || isOffline();
+  const agent = activeCommand?.agent ?? currentAgent();
+  els.inferAgent.hidden = state.scene !== "upload_bench" || agent === "offline";
+  if (agent === "api") {
+    els.inferAgent.textContent = llm.connected ? `API: ${llm.provider_label}` : "API: not connected";
+    els.inferAgent.title = llm.connected ? apiLabel() : "";
+    els.inferAgent.classList.toggle("live", !!llm.connected);
+    return;
+  }
+  els.inferAgent.title = "";
   els.inferAgent.textContent = alive ? "Claude Code: watching" : "Claude Code: not watching";
   els.inferAgent.classList.toggle("live", !!alive);
 }
 
 async function refreshWatcher() {
   if (els.inferPanel.hidden || state.scene !== "upload_bench" || activeCommand) return;
-  if (isOffline()) { showWatcher(false); return; }
+  if (currentAgent() !== "claude_code") { showWatcher(false); return; }
   try {
     const res = await fetch("/api/inference/watcher");
     if (res.ok) showWatcher((await res.json()).alive);
@@ -548,7 +610,7 @@ function setPanel(mode) {
   els.chatLog.hidden = learn;
   els.learnLog.hidden = !learn;
   els.skillList.hidden = !learn;
-  els.offlineToggle.hidden = learn;
+  syncAgentSwitch();
   els.chatInput.placeholder = learn ? "Describe the skill to learn.." : "Type command..";
   if (learn) loadSkills();
   refreshWatcher();
@@ -924,6 +986,113 @@ async function deleteObject(id, name) {
     await refreshObjects().catch(() => {});
   }
 }
+
+// ------------------------------------------------------ Connect via API
+// The key goes to the server once (POST /api/llm/connect), which checks it
+// with a free call and keeps it in memory only; the browser never stores it.
+let llmOptions = null;
+
+function renderLlm() {
+  const on = !!llm.connected;
+  els.apiValue.textContent = on ? apiLabel() : "Not connected";
+  els.apiDot.classList.toggle("live", on);
+  els.apiConnected.hidden = !on;
+  els.apiForm.hidden = on;
+  if (on) {
+    els.apiSummary.textContent = `${apiLabel()} · effort ${llm.effort} · stops at $${llm.max_cost_usd} per command`
+      + (llm.key_hint ? ` · key ${llm.key_hint}` : "");
+  }
+  syncAgentSwitch();
+  showWatcher(false);
+  refreshWatcher();
+}
+
+function providerOptions() {
+  return llmOptions?.providers.find((p) => p.id === els.apiProvider.value);
+}
+
+// Show the key or AWS fields and list this provider's models (the server
+// knows each one's price, which the cost cap uses).
+function syncProviderFields() {
+  const aws = els.apiProvider.value === "bedrock";
+  els.apiKeyField.hidden = aws;
+  els.apiAwsFields.hidden = !aws;
+  const p = providerOptions();
+  els.apiModel.replaceChildren(...(p?.models ?? []).map((m) =>
+    Object.assign(document.createElement("option"), { value: m.id, textContent: m.label })));
+  if (p) els.apiModel.value = p.default_model;
+  els.apiSubmit.disabled = !p;
+}
+
+async function loadLlm() {
+  try {
+    const res = await fetch("/api/llm");
+    if (!res.ok) throw new Error(`error ${res.status}`);
+    const out = await res.json();
+    if (!llmOptions) {
+      llmOptions = out.options;
+      els.apiCap.value = llmOptions.default_max_cost_usd;
+      syncProviderFields();
+    }
+    delete out.options;
+    llm = out;
+    renderLlm();
+  } catch {
+    if (!llmOptions) {
+      syncProviderFields();
+      els.apiStatus.textContent = "The server doesn't offer Connect via API yet: restart the app, then reload this page.";
+    }
+  }
+}
+
+els.apiToggle.addEventListener("click", () => {
+  const open = els.apiPanel.hidden;
+  closeDropdowns();
+  els.apiPanel.hidden = !open;
+  els.apiToggle.setAttribute("aria-expanded", String(open));
+  if (open) loadLlm();
+});
+els.apiProvider.addEventListener("change", () => { syncProviderFields(); if (llmOptions) els.apiStatus.textContent = ""; });
+
+els.apiForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const num = (el) => (el.value === "" ? null : Number(el.value));
+  const body = { provider: els.apiProvider.value, model: els.apiModel.value, effort: els.apiEffort.value,
+    max_cost_usd: num(els.apiCap) };
+  if (body.provider === "bedrock") {
+    Object.assign(body, { aws_access_key_id: els.apiAwsId.value, aws_secret_access_key: els.apiAwsSecret.value,
+      aws_session_token: els.apiAwsToken.value, aws_region: els.apiAwsRegion.value, aws_profile: els.apiAwsProfile.value });
+  } else {
+    body.api_key = els.apiKey.value;
+  }
+  els.apiSubmit.disabled = true;
+  els.apiStatus.textContent = "Checking the credentials…";
+  try {
+    const res = await fetch("/api/llm/connect", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    const out = await res.json();
+    if (!res.ok) throw new Error(typeof out.detail === "string" ? out.detail : `error ${res.status}`);
+    // Clear the secrets from the page once the server holds them.
+    for (const el of [els.apiKey, els.apiAwsId, els.apiAwsSecret, els.apiAwsToken]) el.value = "";
+    llm = out;
+    els.apiStatus.textContent = "Connected. Pick API in the Inference or Learn panel to use it.";
+    renderLlm();
+  } catch (err) {
+    els.apiStatus.textContent = `Couldn't connect: ${err.message}`;
+  } finally {
+    els.apiSubmit.disabled = false;
+  }
+});
+
+els.apiDisconnect.addEventListener("click", async () => {
+  try {
+    const res = await fetch("/api/llm/disconnect", { method: "POST" });
+    if (res.ok) llm = await res.json();
+  } catch { /* server gone: it forgot the key anyway */ llm = { connected: false }; }
+  els.apiStatus.textContent = "Disconnected. The server no longer holds the key.";
+  renderLlm();
+});
 
 els.importToggle.addEventListener("click", () => {
   const open = els.uploadForm.hidden;
@@ -1372,6 +1541,7 @@ async function init() {
   try { await refreshObjects(); } catch (err) { els.uploadStatus.textContent = `Couldn't list objects: ${err.message}`; }
   syncSceneUi();
   load();
+  loadLlm();
 }
 
 init();
