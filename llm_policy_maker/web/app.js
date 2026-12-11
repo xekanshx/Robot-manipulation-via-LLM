@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -836,8 +837,62 @@ async function refreshObjects() {
   fillDropdown(els.objectList, objects.filter((m) => m.placeable).map((m) => ({ id: m.id, label: m.name })),
     "object", async (id) => {
       try { await addInstance(id); } catch (err) { els.uploadStatus.textContent = `Couldn't add object: ${err.message}`; }
-    });
+    }, deleteObject);
   syncBenchHint();
+}
+
+// Delete an uploaded object from the library (and every copy on the table).
+// Two-step inline confirm instead of window.confirm: the first click arms the
+// button ("Delete?"), a second click within 4 s deletes.
+const DELETE_ARM_MS = 4000;
+
+function deleteButton(item, onDelete) {
+  const del = document.createElement("button");
+  del.type = "button";
+  del.className = "dd-delete";
+  del.setAttribute("aria-label", `Delete ${item.label}`);
+  del.title = `Delete ${item.label}`;
+  const idle = () => {
+    del.classList.remove("armed");
+    del.textContent = "";
+    del.setAttribute("aria-label", `Delete ${item.label}`);
+  };
+  idle();
+  let timer = null;
+  del.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    if (!del.classList.contains("armed")) {
+      del.classList.add("armed");
+      del.textContent = "Delete?";
+      del.setAttribute("aria-label", `Confirm delete ${item.label}`);
+      timer = setTimeout(idle, DELETE_ARM_MS);
+      return;
+    }
+    clearTimeout(timer);
+    del.disabled = true;
+    await onDelete(item.id, item.label);
+  });
+  del.addEventListener("blur", () => { clearTimeout(timer); idle(); });
+  return del;
+}
+
+async function deleteObject(id, name) {
+  try {
+    const res = await fetch(`/api/objects/${id}`, { method: "DELETE" });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(typeof out.detail === "string" ? out.detail : res.status);
+    thumbCache.delete(id);
+    const hadCopies = [...bench.values()].some((entry) => entry.object_id === id);
+    if (hadCopies) {
+      if (state.selected && bench.get(state.selected)?.object_id === id) state.selected = null;
+      await load();
+    }
+    await refreshObjects();
+    els.uploadStatus.textContent = `Deleted ${name}.`;
+  } catch (err) {
+    els.uploadStatus.textContent = `Couldn't delete ${name}: ${err.message}`;
+    await refreshObjects().catch(() => {});
+  }
 }
 
 els.importToggle.addEventListener("click", () => {
@@ -1036,7 +1091,8 @@ function closeDropdowns(except = null) {
 
 // onPick, if given, makes the dropdown an action list (Object: add a copy)
 // rather than a single-choice selector.
-function fillDropdown(menu, items, key, onPick = null) {
+function fillDropdown(menu, items, key, onPick = null, onDelete = null) {
+  thumbObservers.get(menu)?.disconnect();
   menu.replaceChildren();
   if (key === "object" && items.length) menu.appendChild(makeSearch(menu));
   for (const item of items) {
@@ -1045,13 +1101,24 @@ function fillDropdown(menu, items, key, onPick = null) {
     b.type = "button";
     b.setAttribute("role", "option");
     b.dataset.id = item.id;
-    b.innerHTML = `<span class="name"></span>`;
+    b.innerHTML = key === "object"
+      ? `<span class="thumb" aria-hidden="true"><img alt="" draggable="false" /></span><span class="name"></span>`
+      : `<span class="name"></span>`;
     b.querySelector(".name").textContent = item.label;
+    if (key === "object") thumbObserver(menu).observe(b);
     b.addEventListener("click", () => {
       closeDropdowns();
       if (onPick) onPick(item.id); else select(menu, key, item.id || null);
     });
-    menu.appendChild(b);
+    if (onDelete) {
+      // A button can't contain a button: the option and its delete control are siblings.
+      const row = document.createElement("div");
+      row.className = "dd-row";
+      row.append(b, deleteButton(item, onDelete));
+      menu.appendChild(row);
+    } else {
+      menu.appendChild(b);
+    }
   }
   if (!items.length) {
     const empty = document.createElement("p");
@@ -1060,6 +1127,99 @@ function fillDropdown(menu, items, key, onPick = null) {
     menu.appendChild(empty);
   }
   if (!onPick) syncDropdown(menu, key);
+}
+
+// ------------------------------------------------------------ object thumbnails
+// Each Object option shows a small render of the uploaded GLB. Thumbnails
+// are drawn in the browser by one offscreen three.js renderer, one at a time,
+// only once an option scrolls into view; object ids are content hashes, so a
+// thumbnail is cached for the page's lifetime.
+const THUMB_PX = 128;
+const thumbCache = new Map(); // object id -> Promise<data URL | null>
+let thumbQueue = Promise.resolve();
+let thumbKit = null;
+
+function thumbSetup() {
+  if (thumbKit) return thumbKit;
+  const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  r.setPixelRatio(1);
+  r.setSize(THUMB_PX, THUMB_PX, false);
+  r.setClearColor(0x000000, 0);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x3a4152, 2.0));
+  const key = new THREE.DirectionalLight(0xffffff, 2.2);
+  key.position.set(2, 4, 3);
+  scene.add(key);
+  const fill = new THREE.DirectionalLight(0xffffff, 0.6);
+  fill.position.set(-3, 1, -2);
+  scene.add(fill);
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 100);
+  thumbKit = { r, scene, camera, loader: new GLTFLoader() };
+  return thumbKit;
+}
+
+function disposeTree(root) {
+  root.traverse((o) => {
+    o.geometry?.dispose();
+    for (const m of [].concat(o.material || [])) {
+      for (const v of Object.values(m)) if (v?.isTexture) v.dispose();
+      m.dispose();
+    }
+  });
+}
+
+async function renderThumb(id) {
+  const { r, scene, camera, loader } = thumbSetup();
+  const gltf = await loader.loadAsync(`/api/objects/${id}/model.glb`);
+  const root = gltf.scene;
+  try {
+    const sphere = new THREE.Box3().setFromObject(root).getBoundingSphere(new THREE.Sphere());
+    if (!(sphere.radius > 0) || !Number.isFinite(sphere.radius)) return null;
+    root.position.sub(sphere.center);
+    scene.add(root);
+    // glTF is Y-up: look from front-right, slightly above.
+    const dist = (sphere.radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) * 1.02;
+    camera.position.set(1, 0.75, 1.3).normalize().multiplyScalar(dist);
+    camera.near = dist / 100;
+    camera.far = dist * 10;
+    camera.lookAt(0, 0, 0);
+    camera.updateProjectionMatrix();
+    r.render(scene, camera);
+    return r.domElement.toDataURL("image/png");
+  } finally {
+    scene.remove(root);
+    disposeTree(root);
+  }
+}
+
+function objectThumb(id) {
+  if (!thumbCache.has(id)) {
+    const job = thumbQueue.then(() => renderThumb(id)).catch(() => null);
+    thumbQueue = job;
+    thumbCache.set(id, job);
+  }
+  return thumbCache.get(id);
+}
+
+// One observer per menu: fill an option's thumbnail when it first scrolls into view.
+const thumbObservers = new WeakMap();
+function thumbObserver(menu) {
+  let obs = thumbObservers.get(menu);
+  if (!obs) {
+    obs = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        obs.unobserve(e.target);
+        const holder = e.target.querySelector(".thumb");
+        objectThumb(e.target.dataset.id).then((url) => {
+          if (url) { holder.querySelector("img").src = url; holder.classList.add("ready"); }
+          else holder.classList.add("missing");
+        });
+      }
+    }, { root: menu, rootMargin: "120px 0px" });
+    thumbObservers.set(menu, obs);
+  }
+  return obs;
 }
 
 // Type-to-filter box for long lists. Enter picks the first match.
@@ -1078,8 +1238,11 @@ function makeSearch(menu) {
     const q = input.value.trim().toLowerCase();
     let shown = 0;
     for (const b of menu.querySelectorAll(".dd-option")) {
-      b.hidden = !!q && !b.textContent.toLowerCase().includes(q);
-      if (!b.hidden) shown++;
+      const hide = !!q && !b.textContent.toLowerCase().includes(q);
+      b.hidden = hide;
+      const row = b.closest(".dd-row");
+      if (row) row.hidden = hide;
+      if (!hide) shown++;
     }
     none.hidden = shown > 0;
   });

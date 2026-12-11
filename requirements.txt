@@ -7,6 +7,8 @@ mujoco==3.12.0
 numpy==2.4.6
 trimesh==5.2.1
 coacd==1.0.14
+manifold3d==4.0.0
+fast-simplification==0.2.0
 pydantic==2.14.3
 python-multipart==0.0.34
 httpx==0.28.1

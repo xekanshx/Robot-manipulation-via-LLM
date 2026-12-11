@@ -9,6 +9,9 @@ import threading
 import math
 from pathlib import Path
 import re
+import shutil
+import os
+import stat
 from typing import Callable
 
 import mujoco
@@ -109,6 +112,22 @@ def read_object(object_id: str) -> dict:
         note for note in meta.get("qa", {}).get("notes", [])
         if note != "GLB materials and textures are lost in the generated OBJ visual round-trip."]
     return meta
+
+
+def delete_object(object_id: str) -> list[dict]:
+    """Remove the library object and all its bench copies."""
+    from llm_policy_maker import bench
+
+    read_object(object_id)  # validates _ID and checks existence before changing the bench
+    instances = bench.remove_object_instances(object_id)
+
+    def writable_then_retry(func, path, _exc):
+        # Windows refuses to delete read-only files.
+        os.chmod(path, stat.S_IWRITE)
+        func(path)
+
+    shutil.rmtree(object_dir(object_id), onexc=writable_then_retry)
+    return instances
 
 
 def list_objects() -> list[dict]:

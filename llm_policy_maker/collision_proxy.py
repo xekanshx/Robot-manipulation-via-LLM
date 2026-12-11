@@ -63,8 +63,9 @@ class DecompositionParams:
     max_convex_hull: int = -1
     resolution: int = 2000
     mcts_nodes: int = 20
-    mcts_iterations: int = 150
+    mcts_iterations: int = 40
     mcts_max_depth: int = 3
+    preprocess_resolution: int = 30
     seed: int = 0
     timeout_s: float = 300.0
 
@@ -147,6 +148,64 @@ def _coacd_worker(vertices: np.ndarray, faces: np.ndarray, kwargs: dict):
     return coacd.run_coacd(coacd.Mesh(vertices, faces), **kwargs)
 
 
+def prepare_for_decomposition(mesh, max_faces: int = 20_000):
+    """Return (mesh, CoACD preprocess_mode) for decomposition.
+
+    CoACD voxel-remeshes any input it finds non-manifold (overlapping shells
+    count), which can turn ~1k faces into ~90k and make decomposition minutes
+    long. Closed input is instead decimated above max_faces and its shells are
+    boolean-unioned with manifold3d, so CoACD can skip its remesh ("off").
+    Input manifold3d rejects (open or broken meshes) keeps CoACD's own repair
+    ("auto")."""
+    import fast_simplification
+    import manifold3d
+    import trimesh
+
+    if max_faces < 1:
+        raise ValueError("max_faces must be positive")
+
+    def repair(candidate):
+        # Any manifold3d failure means "not safely repairable": keep CoACD's remesh.
+        try:
+            return _union_shells(candidate)
+        except Exception:
+            return None
+
+    def _union_shells(candidate):
+        manifold = manifold3d.Manifold(manifold3d.Mesh(
+            np.asarray(candidate.vertices, dtype=np.float32),
+            np.asarray(candidate.faces, dtype=np.uint32)))
+        if manifold.status() != manifold3d.Error.NoError:
+            return None
+        shells = manifold.decompose()
+        if not shells:
+            return None
+        united = manifold3d.Manifold.batch_boolean(shells, manifold3d.OpType.Add)
+        output = united.to_mesh()
+        result = trimesh.Trimesh(vertices=output.vert_properties[:, :3],
+                                 faces=output.tri_verts, process=False)
+        original_volume = abs(float(candidate.volume))
+        if (result.is_empty or not result.is_watertight or original_volume <= 0
+                or abs(float(result.volume) - original_volume) / original_volume > 0.5):
+            return None
+        return result
+
+    if len(mesh.faces) > max_faces:
+        # Collision hulls don't need visual detail; CoACD time grows with faces.
+        try:
+            vertices, faces = fast_simplification.simplify(
+                np.asarray(mesh.vertices, dtype=np.float32), np.asarray(mesh.faces),
+                target_reduction=1 - max_faces / len(mesh.faces))
+            reduced = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
+        except Exception:
+            reduced = None
+        result = repair(reduced) if reduced is not None else None
+        if result is not None:
+            return result, "off"
+    result = repair(mesh)
+    return (result, "off") if result is not None else (mesh, "auto")
+
+
 def decompose(mesh, params: DecompositionParams | None = None) -> DecompositionResult:
     params = params or DecompositionParams()
     try:
@@ -156,9 +215,13 @@ def decompose(mesh, params: DecompositionParams | None = None) -> DecompositionR
             raise ValueError("invalid decomposition parameters")
         kwargs = asdict(params)
         timeout = kwargs.pop("timeout_s")
+        prepared, mode = prepare_for_decomposition(mesh)
+        kwargs["preprocess_mode"] = mode
+        if mode == "off":
+            kwargs.pop("preprocess_resolution")
         executor = ProcessPoolExecutor(max_workers=1)
         try:
-            future = executor.submit(_coacd_worker, np.asarray(mesh.vertices), np.asarray(mesh.faces), kwargs)
+            future = executor.submit(_coacd_worker, np.asarray(prepared.vertices), np.asarray(prepared.faces), kwargs)
             try:
                 raw = future.result(timeout=timeout)
             except FutureTimeout:
@@ -202,7 +265,22 @@ def load_cached_decomposition(path: str | Path, assumed_scale: float,
     cached = Path(cache_dir) / key
     manifest_path = cached / "manifest.json"
     if not manifest_path.is_file():
-        return None
+        # Objects decomposed under older default params (e.g. before the
+        # 2026-12-11 mcts_iterations change) are keyed differently; reuse the
+        # newest entry made from the same file at the same scale.
+        matches = []
+        for candidate in Path(cache_dir).glob("*/manifest.json"):
+            try:
+                info = json.loads(candidate.read_text())
+            except (OSError, json.JSONDecodeError):
+                continue
+            if (info.get("source_sha256") == digest
+                    and info.get("assumed_scale") == assumed_scale):
+                matches.append(candidate)
+        if not matches:
+            return None
+        manifest_path = max(matches, key=lambda p: p.stat().st_mtime)
+        cached = manifest_path.parent
     manifest = json.loads(manifest_path.read_text())
     pieces = [trimesh.load_mesh(cached / f"piece_{i}.obj", process=False)
               for i in range(manifest["piece_count"])]
@@ -222,15 +300,17 @@ def _resolved_mass(loaded: LoadedMesh, mass_kg: float | None,
 
 
 def _unit_rgba(color) -> list[float]:
-    values = np.asarray(color, dtype=float).reshape(-1)
-    if values.max() > 1:
+    raw = np.asarray(color)
+    values = raw.astype(float).reshape(-1)
+    # trimesh keeps colors as uint8 0-255; float inputs are already 0-1.
+    if np.issubdtype(raw.dtype, np.integer) or values.max() > 1:
         values = values / 255.0
     if len(values) == 3:
         values = np.append(values, 1.0)
     return values.tolist()
 
 
-def _visual_appearance(mesh, out: Path, name: str, spec: mujoco.MjSpec) -> dict:
+def _visual_appearance(mesh, out: Path, name: str, spec: mujoco.MjSpec) -> tuple[object, dict]:
     """Turn trimesh visuals into MuJoCo's explicit texture/material binding."""
     import trimesh
 
@@ -239,12 +319,19 @@ def _visual_appearance(mesh, out: Path, name: str, spec: mujoco.MjSpec) -> dict:
         colors = (visual.vertex_colors if visual.kind == "vertex"
                   else visual.face_colors)
         if np.all(colors == colors[0]):
-            return {"rgba": _unit_rgba(colors[0])}
+            return mesh, {"rgba": _unit_rgba(colors[0])}
+        if visual.kind == "face":
+            # Split shared vertices so adjacent faces retain separate colors.
+            triangles = mesh.vertices[mesh.faces].reshape(-1, 3)
+            faces = np.arange(len(triangles)).reshape(-1, 3)
+            mesh = trimesh.Trimesh(vertices=triangles, faces=faces, process=False)
+            mesh.visual.vertex_colors = np.repeat(colors, 3, axis=0)
+            visual = mesh.visual
         mesh.visual = visual.to_texture()
         visual = mesh.visual
 
     if not isinstance(visual, trimesh.visual.TextureVisuals):
-        return {}
+        return mesh, {}
     material = visual.material
     image = getattr(material, "baseColorTexture", None)
     if image is None:
@@ -254,7 +341,7 @@ def _visual_appearance(mesh, out: Path, name: str, spec: mujoco.MjSpec) -> dict:
         factor = getattr(material, "diffuse", None)
     rgba = _unit_rgba(factor) if factor is not None else [1.0] * 4
     if image is None:
-        return {"rgba": rgba} if factor is not None and rgba != [1.0] * 4 else {}
+        return mesh, ({"rgba": rgba} if factor is not None and rgba != [1.0] * 4 else {})
 
     image = image.convert("RGBA" if image.mode in ("RGBA", "LA", "P") else "RGB")
     buffer = io.BytesIO()
@@ -266,7 +353,7 @@ def _visual_appearance(mesh, out: Path, name: str, spec: mujoco.MjSpec) -> dict:
     spec.add_texture(name=texname, type=mujoco.mjtTexture.mjTEXTURE_2D, file=str(path))
     matname = f"{texname}_mat"
     spec.add_material(name=matname, textures=["", texname], rgba=rgba)
-    return {"material": matname}
+    return mesh, {"material": matname}
 
 
 def add_generated_body(spec: mujoco.MjSpec, name: str, loaded: LoadedMesh,
@@ -280,8 +367,12 @@ def add_generated_body(spec: mujoco.MjSpec, name: str, loaded: LoadedMesh,
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     visual = out / f"{name}.obj"
-    visual_mesh = loaded.mesh.copy()
-    appearance = _visual_appearance(visual_mesh, out, name, spec)
+    # trimesh.copy() converts face colors through SciPy, which is optional.
+    import trimesh
+    source_visual = loaded.mesh.visual
+    visual_mesh = (loaded.mesh if isinstance(source_visual, trimesh.visual.ColorVisuals)
+                   and source_visual.kind == "face" else loaded.mesh.copy())
+    visual_mesh, appearance = _visual_appearance(visual_mesh, out, name, spec)
     visual_mesh.export(visual)
     spec.add_mesh(name=f"{name}_visual", file=str(visual))
     body = spec.worldbody.add_body(name=name)
@@ -606,6 +697,7 @@ def _main() -> int:
     parser.add_argument("--max-convex-hull", type=int, default=-1)
     parser.add_argument("--threshold", type=float, default=0.05)
     parser.add_argument("--timeout-s", type=float, default=300.0)
+    parser.add_argument("--mcts-iterations", type=int, default=40)
     parser.add_argument("--probe", nargs=6, action="append", metavar=("NAME", "X", "Y", "Z", "RADIUS", "clear|blocked"))
     args = parser.parse_args()
     try:
@@ -616,7 +708,7 @@ def _main() -> int:
     except ValueError as exc:
         parser.error(str(exc))
     params = DecompositionParams(threshold=args.threshold, max_convex_hull=args.max_convex_hull,
-                                 timeout_s=args.timeout_s)
+                                 timeout_s=args.timeout_s, mcts_iterations=args.mcts_iterations)
     report = run_pipeline(args.path, args.mass_kg, args.out_dir, probes, params,
                           args.assumed_scale, args.density_kg_m3, args.cache_dir, args.name)
     for category in ("load", "decomposition", "geometry", "cavity", "physics", "interaction"):

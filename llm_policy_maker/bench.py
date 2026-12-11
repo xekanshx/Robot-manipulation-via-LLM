@@ -114,6 +114,16 @@ def remove_instance(iid: str) -> None:
         _write(kept)
 
 
+def remove_object_instances(object_id: str) -> list[dict]:
+    """Remove every table copy of one library object and return the layout."""
+    with _LOCK:
+        instances = read_bench()
+        kept = [inst for inst in instances if inst["object_id"] != object_id]
+        if len(kept) != len(instances):
+            _write(kept)
+        return kept
+
+
 def get_instance(iid: str) -> dict:
     _check_iid(iid)
     for inst in read_bench():

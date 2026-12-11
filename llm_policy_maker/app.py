@@ -29,7 +29,7 @@ from llm_policy_maker import inference
 from llm_policy_maker.uploads import (dedupe_names, read_object, list_objects, save_upload, MAX_UPLOAD_BYTES,
                                       Placement, object_dir, read_placement, save_placement)
 from llm_policy_maker.placement import settle, settle_bench
-from llm_policy_maker import bench
+from llm_policy_maker import bench, uploads
 from server.scene_export import export_poses
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -221,6 +221,33 @@ def upload_job_status(job_id: str) -> dict:
 @app.get("/api/objects")
 def objects() -> list[dict]:
     return list_objects()
+
+
+@app.delete("/api/objects/{object_id}")
+def delete_object(object_id: str) -> dict:
+    """Remove an uploaded object from the library and every copy of it on the table.
+    Learned skills, grasp memory and sessions that mention the id are kept."""
+    try:
+        instances = uploads.delete_object(object_id)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return {"deleted": object_id, "instances": instances}
+
+
+@app.get("/api/objects/{object_id}/model.glb")
+def object_model(object_id: str) -> FileResponse:
+    """The original uploaded GLB, used by the Object dropdown's thumbnails.
+    Object ids are content hashes, so the file never changes under an id."""
+    try:
+        path = object_dir(object_id) / "object.glb"
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if not path.is_file():
+        raise HTTPException(404, f"no model for object '{object_id}'")
+    return FileResponse(path, media_type="model/gltf-binary",
+                        headers={"Cache-Control": "max-age=86400, immutable"})
 
 
 @app.get("/api/objects/{object_id}/placement")

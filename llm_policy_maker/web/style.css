@@ -144,6 +144,49 @@ h2 {
 .dd-option:hover { background: var(--card-hover); }
 .dd-option[aria-selected="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .dd-option .name { display: block; }
+/* Object options: thumbnail + name. */
+#object-list { max-height: 420px; }
+#object-list .dd-option { display: flex; align-items: center; gap: 10px; padding: 6px 8px; }
+#object-list .dd-option .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dd-option .thumb {
+  flex: none; width: 56px; height: 56px; border-radius: 6px;
+  background: radial-gradient(circle at 50% 40%, #2a303d, var(--card));
+  border: 1px solid var(--border); overflow: hidden; position: relative;
+}
+.dd-option .thumb img { width: 100%; height: 100%; object-fit: contain; display: block; opacity: 0; transition: opacity 0.2s; }
+.dd-option .thumb.ready img { opacity: 1; }
+.dd-option .thumb:not(.ready):not(.missing)::after {
+  content: ""; position: absolute; inset: 0; margin: auto; width: 14px; height: 14px;
+  border: 2px solid var(--border); border-top-color: var(--muted); border-radius: 50%;
+  animation: thumb-spin 0.8s linear infinite;
+}
+.dd-option .thumb.missing::after {
+  content: "?"; position: absolute; inset: 0; display: grid; place-items: center;
+  color: var(--muted); font-size: 18px;
+}
+@keyframes thumb-spin { to { transform: rotate(360deg); } }
+/* Object rows: option + delete button (two-step confirm, see app.js deleteButton). */
+.dd-row { display: flex; align-items: center; gap: 4px; }
+.dd-row[hidden] { display: none; }
+.dd-row .dd-option { flex: 1; min-width: 0; }
+.dd-delete {
+  flex: none; display: grid; place-items: center; min-width: 30px; height: 30px; padding: 0 6px;
+  background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600;
+  border: 1px solid transparent; border-radius: 6px; cursor: pointer;
+  opacity: 0.55; transition: opacity 0.15s, color 0.15s, background 0.15s;
+}
+.dd-delete:not(.armed)::before {
+  content: ""; width: 14px; height: 14px; background: currentColor;
+  -webkit-mask: var(--trash-icon) center / contain no-repeat; mask: var(--trash-icon) center / contain no-repeat;
+}
+.dd-row:hover .dd-delete, .dd-delete:focus-visible { opacity: 1; }
+.dd-delete:hover { color: #ff6b6b; background: rgba(255, 107, 107, 0.1); }
+.dd-delete:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dd-delete.armed { opacity: 1; color: #fff; background: #d64545; border-color: #d64545; }
+.dd-delete:disabled { cursor: progress; opacity: 0.6; }
+:root {
+  --trash-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6'/%3E%3C/svg%3E");
+}
 #selector-hint { margin: -4px 0 0; color: var(--muted); font-size: 12px; }
 
 #upload-form, #upload-section { display: flex; flex-direction: column; gap: 9px; }

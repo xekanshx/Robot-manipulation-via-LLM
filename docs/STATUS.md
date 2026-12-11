@@ -5,7 +5,7 @@
 | Phase | What | State |
 |---|---|---|
 | 1 | Generic collision-proxy generation (CoACD) | Done (`docs/reports/CODEX_PHASE1_REPORT.md`) |
-| 2 | GLB upload path + `upload_bench` scene | Done; textures lost, upload blocks during CoACD |
+| 2 | GLB upload path + `upload_bench` scene | Done; GLB colors/textures kept (2026-12-11); collision build ~4-6x faster on non-convex meshes and objects deletable from the list (2026-12-11, waiting on the user's check) |
 | 3a | Scripted Shadow Hand pick-lift-place skill | Done; thin 6 g tube fails `toppled_before_grasp` |
 | 3b | AMP-style in-loop LLM agent on the Panda, LeRobot recorder | Done; first live lift visually verified 2026-12-09; episodes 2-3 not run |
 | 4 | In-view placement/resize + gravity drop; generated test objects | Implemented (commit 6aad55c); UI click-check in progress (`.claude/plans/phase4a_ui_check*`) |
@@ -44,6 +44,8 @@ Details per phase: ARCHITECTURE.md. Requirements and the full roadmap: REQUIREME
   grasp learning roadmap" below.
 
 ## Open questions
+- Upload speed-up + delete (2026-12-11, see DECISIONS): **waiting on the user's check** (import the mug, try
+  deleting an object that has copies on the table). Mug cavity QA still fails, unchanged by this work.
 - `place_on` (2026-12-11, see DECISIONS): **check the replay** of learn command a8367984d2ed (sphere into the
   wine glass). Known weakness: `pick_any` pinches balls 13-19 mm above the equator (closes at 42 mm on a 50 mm
   sphere); the ball then creeps out of the fingers within ~6 s, so a long carry drops it. `place_on` avoids it by
@@ -75,7 +77,6 @@ Details per phase: ARCHITECTURE.md. Requirements and the full roadmap: REQUIREME
   faster with about the same surface error (2.31 vs 2.29 mm). Not applied; waiting on the user.
   If it is applied, existing objects' cached hulls are keyed by these params, so store the params per object.
 - The bench layout ignores the old per-object `placement.json` files; they are not migrated.
-- Phase 2 upload loses GLB textures (see "Phase 2 upload path"); worth fixing before users see grey objects?
 - The pinky is left open and the forearm housing is bulky. Low grips need the palm beside the rack, not over it.
 
 - Does the old `server/` viewer stay, or should it be removed now that

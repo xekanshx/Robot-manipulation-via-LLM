@@ -4,6 +4,26 @@ Dated log; the user owns structural decisions (see the `smartwork` skill). Newes
 
 ## Log
 
+- 2026-12-11 (user chose option 2, "repair and simplify the mesh before CoACD", over retuning CoACD alone
+  or a coarse-proxy-first UI): **Uploads repair meshes before CoACD.** Claude chose `manifold3d` (boolean
+  union of overlapping closed shells) + `fast-simplification` (decimate > 20k faces), plus
+  `mcts_iterations` 40 (measured no quality loss). Open/broken meshes fall back to CoACD's remesh at
+  resolution 30. Mug 132 s → ~20 s with a tighter fit. Mug cavity QA still fails (the proxy fills the cup),
+  as before.
+- 2026-12-11 (user: "add a feature that lets me delete an object" in the object list; Claude chose the
+  details): **Deleting an object** removes its folder and all its table copies; learned skills / grasp memory
+  are left alone; inline two-step confirm instead of `window.confirm`. No guard against deleting an
+  object mid-upload or mid-run (the server tracks neither by object id).
+
+- 2026-12-11 (user: "keep the original GLB colors on upload"; Claude chose the mechanism): **Uploaded
+  objects keep their GLB colors.** `add_generated_body` binds them explicitly, since MuJoCo's OBJ loader
+  ignores the MTL: a base-color texture becomes a PNG + MuJoCo texture/material (name carries a PNG
+  content hash, because `/api/textures` is cached for an hour); a flat color factor becomes geom rgba;
+  vertex/face colors are baked to a texture. Still **one visual geom per object** (placement and skills
+  use `<body>_visual_geom`); the alternative, one geom per glTF material, would be exact for
+  multi-material GLBs, which trimesh's `to_mesh()` may flatten to vertex colors. None of the current
+  uploads are multi-material. Existing uploads pick it up without re-upload.
+
 - 2026-12-11 (user's learn command "place one object on top or inside the cavity of another"; Claude chose
   the mechanism, open to change): **`place_on` skill and checker.**
   - **Success = resting on the receiver:** touches it, touches neither table nor gripper, still (< 1 cm/s) for

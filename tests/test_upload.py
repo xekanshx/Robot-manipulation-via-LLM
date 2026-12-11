@@ -14,7 +14,7 @@ from PIL import Image
 from llm_policy_maker import app as app_module
 from llm_policy_maker import collision_proxy, uploads
 from llm_policy_maker.robots import build
-from llm_policy_maker.collision_proxy import DecompositionResult, add_generated_body, load_and_validate
+from llm_policy_maker.collision_proxy import DecompositionResult, LoadedMesh, add_generated_body, load_and_validate
 from llm_policy_maker.scenes import base_spec
 from llm_policy_maker.export import export, texture_files
 
@@ -160,7 +160,8 @@ def _textured_box():
     uv = mesh.vertices[:, :2] / .02 + .5
     mesh.visual = trimesh.visual.TextureVisuals(
         uv=uv, material=trimesh.visual.material.PBRMaterial(
-            baseColorTexture=Image.fromarray(pixels, "RGB")))
+            baseColorTexture=Image.fromarray(pixels, "RGB"),
+            baseColorFactor=[255, 255, 255, 128]))
     return mesh
 
 
@@ -178,7 +179,9 @@ def test_textured_glb_keeps_texture_in_mujoco_and_export(tmp_path):
     texname = model.texture(tex).name
     assert files[texname].is_file() and files[texname].suffix == ".png"
     output = export(model, mujoco.MjData(model))
-    assert any(item.get("tex") == texname and "tmesh" in item for item in output["geoms"])
+    assert any(item.get("tex") == texname and "tmesh" in item
+               and np.isclose(item["rgba"][3], 128 / 255, atol=.001)
+               for item in output["geoms"])
 
 
 def test_base_color_factor_and_vertex_colors(tmp_path):
@@ -205,6 +208,21 @@ def test_two_textured_instances_compile(tmp_path):
     assert len(texture_files(spec)) == 2
 
 
+def test_face_colors_compile_without_scipy(tmp_path):
+    mesh = trimesh.creation.box(extents=(.02, .02, .02))
+    colors = np.tile([255, 0, 0, 255], (len(mesh.faces), 1))
+    colors[0] = [0, 0, 255, 255]
+    mesh.visual.face_colors = colors
+    loaded = LoadedMesh(mesh, True, float(mesh.volume), 1, False)
+    hull = trimesh.Trimesh(vertices=mesh.vertices, faces=mesh.faces, process=False)
+    spec = base_spec()
+    add_generated_body(spec, "faces", loaded,
+                       DecompositionResult(True, [hull], 1, float(hull.volume)),
+                       .01, tmp_path)
+    model = spec.compile()
+    assert model.geom_matid[model.geom("faces_visual_geom").id] >= 0
+
+
 def test_existing_hammer_upload_is_textured():
     hammer = next(uploads.UPLOADS_DIR.glob("c1ed865e*/object.glb"), None)
     if hammer is None:
@@ -217,6 +235,18 @@ def test_existing_hammer_upload_is_textured():
     assert mat >= 0
     rgb = int(mujoco.mjtTextureRole.mjTEXROLE_RGB)
     assert model.mat_texid[mat, rgb] >= 0
+
+
+def test_old_upload_note_is_removed_in_memory(tmp_path, monkeypatch):
+    monkeypatch.setattr(uploads, "UPLOADS_DIR", tmp_path)
+    object_id = "a" * 64
+    folder = tmp_path / object_id
+    folder.mkdir()
+    old_note = "GLB materials and textures are lost in the generated OBJ visual round-trip."
+    path = folder / "meta.json"
+    path.write_text('{"qa":{"notes":["' + old_note + '","keep"]}}')
+    assert uploads.read_object(object_id)["qa"]["notes"] == ["keep"]
+    assert old_note in path.read_text()
 
 
 def test_upload_job_reports_stages_and_result(tmp_path, monkeypatch):

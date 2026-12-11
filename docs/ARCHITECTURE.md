@@ -196,8 +196,10 @@ schema/validator, executor, sessions) and a useful reference for patterns.
 - **GLB is Y-up, MuJoCo Z-up:** `load_and_validate` rotates `.glb` files before scaling.
 - **Limits:** 50 MB, GLB magic check, display names sanitized. Failed load/decomposition returns
   the QA report and places nothing; `unknown` statuses are shown as unknown.
-- **Known gap:** the Phase 1 OBJ visual round-trip **loses GLB textures/material binding**
-  (objects render untextured); the QA note says so. Not fixed.
+- **Colors (2026-12-11):** `add_generated_body` carries the GLB's look into MuJoCo: base-color
+  texture → PNG `<body>_tex_<hash>` + material on `<body>_visual_geom`; flat color factor → geom
+  rgba; vertex/face colors → baked texture; no material → default. Multi-material GLBs are merged
+  by trimesh into one visual, so they may look approximate (see DECISIONS).
 - **Background jobs (2026-12-10):** the UI uses `POST /api/upload_jobs` (same fields; returns
   `{job_id}` once the bytes arrive) and polls `GET /api/upload_jobs/{id}` for
   `{stage, elapsed_s, stage_elapsed_s, done, result|error}`. Stages come from `run_pipeline(progress=)`:
@@ -207,6 +209,20 @@ schema/validator, executor, sessions) and a useful reference for patterns.
   it to 105k triangles): 219 s, giving 44 hulls. wine_glass: 8 s. Cylinder: 0.6 s. Geometry QA now
   measures against all hull triangles at once. The results are identical and it is 3–9× faster
   (mug 27 s -> 9 s).
+- **Faster decomposition (2026-12-11):** CoACD treats any self-intersection (e.g. a mug handle shell
+  overlapping the cup shell) as non-manifold and voxel-remeshes it: the 1.2k-face test mug became 93.5k
+  triangles and took 132 s. `collision_proxy.prepare_for_decomposition` now runs first: meshes over 20k
+  faces are decimated (`fast-simplification`), closed shells are boolean-unioned (`manifold3d`), and CoACD
+  runs with `preprocess_mode="off"`. Input manifold3d rejects (open/broken meshes) keeps CoACD's own
+  remesh (`"auto"`, `preprocess_resolution` 30 instead of 50). Default `mcts_iterations` 150 → 40.
+  QA still measures against the original visual mesh. Measured one at a time: mug 132 s → ~20 s
+  (50 hulls, surface p95 1.4 mm, volume ratio 1.36, was 1.74); wine_glass 9 s → 5 s; simple objects < 1 s.
+  New params change the cache key; `load_cached_decomposition` falls back to the newest cache entry
+  for the same file + scale, so existing uploads keep their stored hulls.
+- **Delete (2026-12-11):** `DELETE /api/objects/{id}` → `uploads.delete_object`: removes every bench copy
+  (`bench.remove_object_instances`) and the `uploads/<id>/` folder; 404 unknown, 422 malformed id.
+  Learned skills, grasp memory and sessions that mention the id are kept. UI: trash button on each
+  Select Object row, two-step inline confirm ("Delete?", 4 s), no browser dialog.
 - **UI:** load and view only, plus a six-category QA panel. No pose editing, settle playback or skills.
 - **Verified:** `.venv\Scripts\python.exe -m pytest tests/test_upload.py` -> 5 passed (re-run by
   Claude). After 2 s of stepping, all four robots show 0.14 mm drift and 0 deg tilt on the
@@ -288,7 +304,9 @@ schema/validator, executor, sessions) and a useful reference for patterns.
 - **Unique names:** placeable library objects have unique names, case-insensitive; a taken name becomes
   "mug 2", "mug 3" (`uploads._write_meta_unique`; `dedupe_names()` runs at app start and renumbers older
   duplicates, oldest keeps the name). Failed uploads are not counted. Copies on the table show as
-  "cup #1", "cup #2" (`bench.display_names`). The Object dropdown has a search box (Enter picks the first match).
+  "cup #1", "cup #2" (`bench.display_names`). The Object dropdown has a search box (Enter picks the first match). Each Object option shows a
+  thumbnail of its GLB (served by `GET /api/objects/{id}/model.glb`), drawn in the browser by one offscreen
+  three.js renderer, lazily as options scroll into view, cached per page (2026-12-11).
 
 ## Phase 3a: generic pick-lift-place skill (2026-11-22)
 
